@@ -41,9 +41,9 @@ function rayEnds(c,FX,FY){ const E=[]; for(let gy=0;gy<5;gy++) for(let gx=0;gx<6
     E.push(add(add(add(c.p,c.r,d[0]*c.D),c.u,d[1]*c.D),c.f,d[2]*c.D)); } return E; }
 function seen(c,X,FX,FY,src){ const v=sub(X,c.p), z=dot(v,c.f), x=dot(v,c.r), y=dot(v,c.u);
   const los=deg(Math.acos(Math.max(-1,Math.min(1,dot(unit(v),unit(sub(X,src.p)))))));          // angle between the two lines of sight to X
-  if(z<=0.05) return {in:false,ok:false,dir:false,full:false,los,z,az:Math.atan2(x,Math.abs(z)<1e-9?1e-9:z),el:0,behind:true};
+  if(z<=0.05) return {in:false,ok:false,dir:false,full:false,los,back:los>90,z,az:Math.atan2(x,Math.abs(z)<1e-9?1e-9:z),el:0,behind:true};
   const az=Math.atan2(x,z), el=Math.atan2(y,z), ins=Math.abs(az)<=FX/2&&Math.abs(el)<=FY/2, dir=ins&&los<=A.ang, full=dir&&z>=A.lo*c.D&&z<=A.hi*c.D;
-  return {in:ins,dir,full,ok:A.test==="cur"?ins:A.test==="dir"?dir:full,los,z,az,el,behind:false}; }
+  return {in:ins,dir,full,ok:A.test==="cur"?ins:A.test==="dir"?dir:full,los,back:los>90,z,az,el,behind:false}; }
 function analyse(k,j){ const [fxd,fyd]=fovOf(), FX=rad(fxd), FY=rad(fyd), ck=camOf(k), cj=camOf(j);
   const Ek=rayEnds(ck,FX,FY), Ej=rayEnds(cj,FX,FY), a=Ek.map(X=>seen(cj,X,FX,FY,ck)), b=Ej.map(X=>seen(ck,X,FX,FY,cj));
   const cnt=(L,f)=>L.filter(s=>s[f]).length, med=(L,f)=>{const z=L.map(s=>s[f]).sort((p,q)=>p-q); return z[15];};
@@ -78,6 +78,10 @@ function drawTop(R){
       g.lineWidth=1; g.setLineDash([3,5]); g.globalAlpha=0.7; g.beginPath(); g.moveTo(X(e1),Y(e1)); g.lineTo(X(e2),Y(e2)); g.stroke(); g.globalAlpha=1; g.setLineDash([]); }
     g.strokeStyle=col; g.globalAlpha=0.35; g.lineWidth=0.8; E.forEach(q=>{ g.beginPath(); g.moveTo(X(c.p),Y(c.p)); g.lineTo(X(q),Y(q)); g.stroke(); }); g.globalAlpha=1;
     E.forEach((q,i)=>{ g.fillStyle=S[i].ok?COL.in:COL.out; g.beginPath(); g.arc(X(q),Y(q),3.6,0,7); g.fill(); g.strokeStyle=col; g.lineWidth=1; g.stroke(); });
+    { const mid=[12,13,14,15,16,17].map(i=>E[i]); g.strokeStyle=col; g.lineWidth=3.2; g.beginPath(); mid.forEach((q,i)=>{ if(i) g.lineTo(X(q),Y(q)); else g.moveTo(X(q),Y(q)); }); g.stroke();
+      g.lineWidth=1.2; mid.forEach(q=>{ const n=unit(sub(c.p,q)), t=add(q,n,9/s); g.beginPath(); g.moveTo(X(q),Y(q)); g.lineTo(X(t),Y(t)); g.stroke(); });      // ticks = front side
+      const o=(c===R.ck)?R.cj:R.ck, th=(c===R.ck)?R.losK:R.losJ, side=th>90?"BACK side":th>A.ang?"front, too oblique":"FRONT side";
+      const q=E[14]; g.font="bold 11px system-ui"; g.fillStyle=th>A.ang?COL.out:COL.in; g.fillText((c===R.ck?"j":"k")+" is on the "+side+" of this surface",X(q)+10,Y(q)+16); }
     const tip=add(c.p,c.f,Math.min(c.D,18/s*3)); g.strokeStyle=col; g.lineWidth=2.4; g.beginPath(); g.moveTo(X(c.p),Y(c.p)); g.lineTo(X(tip),Y(tip)); g.stroke();
     g.fillStyle=col; g.beginPath(); g.arc(X(c.p),Y(c.p),6,0,7); g.fill();
   }
@@ -91,13 +95,17 @@ function drawView(id,S,FX,FY,colSrc,colDst,label){
   g.textAlign="right"; for(const e of [-40,-20,0,20,40]){ const y=Y(rad(e)); g.beginPath(); g.moveTo(m-4,y); g.lineTo(m,y); g.stroke(); g.fillText(e+"°",m-6,y+3); }
   g.textAlign="left"; g.fillText(label,m,m-8);
   g.fillStyle=colDst+"22"; g.strokeStyle=colDst; g.lineWidth=2; const x0=X(-FX/2), y0=Y(FY/2); g.fillRect(x0,y0,X(FX/2)-x0,Y(-FY/2)-y0); g.strokeRect(x0,y0,X(FX/2)-x0,Y(-FY/2)-y0);
-  let behind=0, clipped=0, rej=0;
+  let behind=0, clipped=0, rej=0, culled=0;
   S.forEach(s=>{ if(s.behind){ behind++; return; }
     let a=deg(s.az), e=deg(s.el), cl=false; if(Math.abs(a)>AX){ a=Math.sign(a)*AX; cl=true; } if(Math.abs(e)>AY){ e=Math.sign(e)*AY; cl=true; } if(cl) clipped++;
     const px=X(rad(a)), py=Y(rad(e));
-    if(s.in&&!s.ok){ rej++; g.strokeStyle=COL.out; g.lineWidth=1.6; g.beginPath(); g.arc(px,py,4.2,0,7); g.stroke(); g.beginPath(); g.moveTo(px-3,py-3); g.lineTo(px+3,py+3); g.moveTo(px+3,py-3); g.lineTo(px-3,py+3); g.stroke(); return; }
+    if(A.test!=="cur"&&s.back){ culled++; return; }
+    if(s.in&&!s.ok){ rej++; g.strokeStyle=COL.out; g.lineWidth=1.6; g.beginPath(); g.arc(px,py,4.2,0,7); g.stroke(); return; }
     g.fillStyle=s.ok?COL.in:COL.out; g.strokeStyle=colSrc; g.lineWidth=1.2; g.beginPath(); g.arc(px,py,4.2,0,7); g.fill(); g.stroke(); });
-  if(rej){ g.fillStyle=COL.out; g.font="bold 11px system-ui"; g.textAlign="center"; g.fillText(rej+" of 30 fall inside the box but are NOT counted ("+(A.test==="full"?"wrong side or depth":"seen from the wrong side")+")",W/2,H-m-8); g.font="10px system-ui"; }
+  g.font="bold 11px system-ui"; g.textAlign="center";
+  if(culled){ g.fillStyle=COL.out; g.fillText(culled+" of 30 not drawn: this camera is on the BACK side of that surface, so it cannot see these points",W/2,H-m-8); }
+  else if(rej){ g.fillStyle=COL.out; g.fillText(rej+" of 30 (rings) are inside the view but not counted: seen too obliquely"+(A.test==="full"?" or at another depth":""),W/2,H-m-8); }
+  g.font="10px system-ui";
   g.fillStyle=COL.mut; g.textAlign="right"; g.fillText((behind?behind+" of 30 behind this camera (not drawn)   ":"")+(clipped?clipped+" at the border are further out":""),W-m,m-8); g.textAlign="left";
 }
 function render(){
@@ -118,10 +126,10 @@ function render(){
     ${row("distance k–j",fx(R.d,1)+" m","")}
     ${row("heading difference",fx(R.hd,0)+"°","angle between the two optical axes")}
     ${row("scene depth D<sub>k</sub> / D<sub>j</sub>",`${fx(R.ck.D,1)} m / ${fx(R.cj.D,1)} m`,"each camera's rays stop at its own D")}
-    ${row("<b style='color:"+COL.k+"'>k → j</b> counted for F",`<b>${R.nd[0]} / 30</b>`,`k's ray ends that j sees inside its view <b>and from the front side</b> (lines of sight differ by ${fx(R.losK,0)}° median; limit ${A.ang}°)`)}
+    ${row("<b style='color:"+COL.k+"'>k → j</b> counted for F",`<b>${R.nd[0]} / 30</b>`,`j is on the <b>${R.losK>90?"back side":R.losK>A.ang?"front side, but too oblique":"front side"}</b> of k's surface: ${fx(R.losK,0)}° from the surface normal (median; limit ${A.ang}°, back side beyond 90°)`)}
     ${row("&nbsp; inside j's view, any side (old test)",`${Math.round(R.okj*30)} / 30`,`not used any more; k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
     ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[0]} / 30`,`ends are ${fx(R.zk,1)} m deep in j (median); allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
-    ${row("<b style='color:"+COL.j+"'>j → k</b> counted for F",`<b>${R.nd[1]} / 30</b>`,`j's ray ends that k sees inside its view <b>and from the front side</b> (lines of sight differ by ${fx(R.losJ,0)}° median; limit ${A.ang}°)`)}
+    ${row("<b style='color:"+COL.j+"'>j → k</b> counted for F",`<b>${R.nd[1]} / 30</b>`,`k is on the <b>${R.losJ>90?"back side":R.losJ>A.ang?"front side, but too oblique":"front side"}</b> of j's surface: ${fx(R.losJ,0)}° from the surface normal (median; limit ${A.ang}°, back side beyond 90°)`)}
     ${row("&nbsp; inside k's view, any side (old test)",`${Math.round(R.ojk*30)} / 30`,`not used any more; j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
     ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[1]} / 30`,`ends are ${fx(R.zj,1)} m deep in k (median); allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
     ${row("F old (inside the view only)",fx(R.F),"the earlier definition, kept for comparison"+(R.F>=0.3?" · would pass 0.3":""))}
@@ -129,7 +137,7 @@ function render(){
     ${row("F stored in the dashboard data",fx(st),isFinite(st)?(Math.abs(st-R.F2)<=0.06?"agrees with F2":"differs from F2 (A.ang/A.lo changed, or rounding)"):"no stored value")}
     ${row("<b>F2r</b>: + direction + range",`<b>${fx(R.F2r)}</b>`,`and its depth in the other camera has to be ${A.lo}–${A.hi} × that camera's D`+(R.F2r>=0.3?" · passes 0.3":""))}
   </table>
-  <div class="kh" style="margin-top:6px">${one?"<b style='color:var(--warn)'>One-sided case:</b> one camera looks at the other's scene from elsewhere, so one direction is full and the other empty. The mean gives about 0.5.":
+  <div class="kh" style="margin-top:6px">${one?"<b style='color:var(--warn)'>Old test, one-sided case:</b> with the old test (any side) one direction was full and the other empty, which gave about 0.5. The F in use counts only points whose surface is seen from the front side.":
     (R.okj>=0.8&&R.ojk>=0.8&&R.d>10?"<b style='color:var(--warn)'>Both directions full although the cameras are "+fx(R.d,0)+" m apart:</b> each looks at the other's scene (for example face to face).":"")}</div>`;
   $("fImgK").src=`pglsmono/img/${A.seq}/${A.k}.jpg`; $("fImgJ").src=`pglsmono/img/${A.seq}/${A.j}.jpg`;
   $("fCapK").textContent=`k = ${A.k} · t = ${fx(A.D.t[A.k],1)} s`; $("fCapJ").textContent=`j = ${A.j} · t = ${fx(A.D.t[A.j],1)} s`;
@@ -176,9 +184,11 @@ function build(){
   </style>
   <div class="card">
     <h2>F analyze: the 30 rays of each camera, and where they end</h2>
-    <div class="kh">Each camera casts 6 × 5 rays across its field of view; every ray stops at that camera's own scene depth D. An end point is
-      <b style="color:${COL.in}">green</b> if it lies inside the other camera's field of view (and in front of it), <b style="color:${COL.out}">red</b> if not; a red ring with a cross is a point that falls inside the view but is seen from the wrong side, so it is not counted.
-      F = mean of the two shares. Since 30 Nov 2026 the dashboard stores <b>F2</b>: an end point also has to be seen from a similar side (the two lines of sight within 60°), so cameras that face each other no longer count. The old test (inside the view only) and F2r (+ comparable depth) are shown for comparison; the selector switches what the dots show. Everything here is recomputed in your browser from the stored poses and depths.</div>
+    <div class="kh">Each camera casts 6 × 5 rays across its field of view; every ray stops at that camera's own scene depth D. The 30 end points form a <b>surface patch</b>
+      (thick line in the top view) whose <b>front side faces its own camera</b> (short ticks). A point counts for the other camera only if that camera
+      (1) has the point inside its field of view and (2) is on the <b>front side</b> of the surface there, at most 60° from the surface normal.
+      A camera on the back side sees none of these points, so they are not drawn in its view. <b style="color:${COL.in}">Green</b> = counted, <b style="color:${COL.out}">red</b> = not counted.
+      F = mean of the two shares. The old test (inside the view, any side) and F2r (+ comparable depth) are kept in the selector for comparison. Everything here is recomputed in your browser from the stored poses and depths.</div>
     <div class="ctl">
       <span><label>Sequence</label> <select id="fSeq"></select></span>
       <span><label>Values from</label> <select id="fSrc">${Object.keys(SRC).map(v=>`<option value="${v}">${SRC[v].name}</option>`).join("")}</select></span>

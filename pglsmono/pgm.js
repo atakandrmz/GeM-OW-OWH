@@ -292,6 +292,28 @@ function arrow(c,q,L,i,ax,ay,ct,st,len,col,w,dash){
   c.beginPath(); c.moveTo(ex,ey); c.lineTo(ex-sx*h-sy*h*0.5,ey-sy*h+sx*h*0.5); c.lineTo(ex-sx*h+sy*h*0.5,ey-sy*h-sx*h*0.5); c.closePath(); c.fill();
 }
 function niceLen(m){const e=Math.pow(10,Math.floor(Math.log10(m))), f=m/e; return (f>=5?5:f>=2?2:1)*e;}
+/* radar of P, F, V_min for the picks: fixed to the upper right corner of the trajectory window (screen space, so zoom, pan and rotation do not move it) */
+function drawRadar(c,W,H,k){
+  const R=Math.max(44,Math.min(90,Math.min(W,H)*0.24)), bw=Math.max(2*R+70,176), bh=1.5*R+78, x0=W-bw-8, y0=8, cx=x0+bw/2, cy=y0+R+34;
+  const AX=[["P",-Math.PI/2,0.5],["F",-Math.PI/2+2*Math.PI/3,0.3],["V",-Math.PI/2+4*Math.PI/3,0.3]], pt=(a,v)=>[cx+R*v*Math.cos(a),cy+R*v*Math.sin(a)];
+  c.save(); c.setLineDash([]); c.globalAlpha=1;
+  c.fillStyle="rgba(15,19,24,.88)"; c.strokeStyle="#2a323d"; c.lineWidth=1; c.beginPath(); c.rect(x0,y0,bw,bh); c.fill(); c.stroke();
+  [0.25,0.5,0.75,1].forEach(v=>{ c.beginPath(); AX.forEach(([,a],i)=>{const q=pt(a,v); i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}); c.closePath(); c.strokeStyle=v===1?"#4a5563":"#2a323d"; c.lineWidth=1; c.stroke(); });
+  c.font="bold 11px system-ui"; c.textAlign="center";
+  AX.forEach(([n,a,th])=>{ const e=pt(a,1); c.strokeStyle="#4a5563"; c.lineWidth=1; c.beginPath(); c.moveTo(cx,cy); c.lineTo(e[0],e[1]); c.stroke();
+    const t=pt(a,th), nx=-Math.sin(a), ny=Math.cos(a); c.strokeStyle="#e6e9ee"; c.lineWidth=2; c.beginPath(); c.moveTo(t[0]-5*nx,t[1]-5*ny); c.lineTo(t[0]+5*nx,t[1]+5*ny); c.stroke();   // operating point
+    const l=pt(a,1.2); c.fillStyle="#c9d1d9"; c.fillText(n==="V"?"Vmin":n,l[0],l[1]+4); });
+  c.font="9px system-ui"; c.fillStyle="#6b7684"; c.textAlign="left"; c.fillText("0.5",cx+3,cy-R*0.5+3); c.fillText("1",cx+3,cy-R+9);
+  const L=live(); let drawn=0;
+  L.forEach(pk=>{ const v=AX.map(([n])=>val(n,k,pk.j)); if(!v.some(isFinite)) return; drawn++;
+    c.beginPath(); AX.forEach(([,a],i)=>{const q=pt(a,isFinite(v[i])?v[i]:0); i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}); c.closePath();
+    c.globalAlpha=0.16; c.fillStyle=pk.c; c.fill(); c.globalAlpha=1; c.strokeStyle=pk.c; c.lineWidth=2; c.stroke();
+    AX.forEach(([,a],i)=>{ const q=pt(a,isFinite(v[i])?v[i]:0); c.beginPath(); c.arc(q[0],q[1],2.8,0,7); if(isFinite(v[i])){c.fillStyle=pk.c; c.fill();} else {c.strokeStyle=pk.c; c.lineWidth=1.2; c.stroke();} }); });
+  c.font="10px system-ui"; c.fillStyle="#8c97a6"; c.textAlign="center";
+  c.fillText(drawn?"white ticks: thresholds 0.5 / 0.3 / 0.3":"no pick with values yet",cx,y0+bh-7);
+  c.fillText("k = "+k+" vs each pick (its colour)",cx,y0+13);
+  c.restore();
+}
 function drawTraj(){
   const [c,W,H]=setupCanvas($("gCvTraj")); c.clearRect(0,0,W,H); if(!G.D) return; if(!G.bounds) computeBounds();
   const p=posePath(), ax=G.plane[0], ay=G.plane[1], k=G.k, n=p.x.length, pad=14, ct=Math.cos(G.theta), st=Math.sin(G.theta), B=G.bounds;
@@ -333,6 +355,7 @@ function drawTraj(){
   c.fillStyle=pc; c.strokeStyle="#fff"; c.lineWidth=2; c.beginPath(); c.arc(qk[0],qk[1],7,0,7); c.fill(); c.stroke();
   c.font="bold 12px system-ui"; c.fillStyle="#fff"; c.fillText("k="+k,qk[0]+10,qk[1]+14);
   const q0=SC(0); if(arrowsOn&&LK) arrow(c,q0,LK,0,ax,ay,ct,st,20,"#3fb950",2); c.fillStyle="#3fb950"; c.fillRect(q0[0]-4,q0[1]-4,8,8); c.fillStyle="#8c97a6"; c.font="11px system-ui"; c.fillText("start",q0[0]+7,q0[1]-6);
+  drawRadar(c,W,H,k);
   const mpp=1/(V.z*s), L=niceLen(mpp*90), px=L/mpp;
   c.strokeStyle="#c9d1d9"; c.lineWidth=2; c.beginPath(); c.moveTo(12,H-14); c.lineTo(12+px,H-14); c.moveTo(12,H-18); c.lineTo(12,H-10); c.moveTo(12+px,H-18); c.lineTo(12+px,H-10); c.stroke();
   c.fillStyle="#c9d1d9"; c.fillText((L>=1?L.toFixed(0):L.toFixed(2))+" m",16+px,H-10);

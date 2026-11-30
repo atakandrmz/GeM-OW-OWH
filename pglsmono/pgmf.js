@@ -10,7 +10,7 @@ const SRC={pg_metric:{pose:"pg",look:"pg",D:"D",name:"VINS pose graph + Depth An
            vio_metric:{pose:"vio",look:"vio",D:"D",name:"VINS VIO + Depth Anything (metric)"},
            gt:{pose:"gt",look:"gt",D:"gt_D",name:"Ground truth (GT poses + LiDAR depth, RGB camera)"}};
 const COL={k:"#58a6ff",j:"#f0b429",in:"#3fb950",out:"#f85149",mut:"#8c97a6",line:"#2a323d",text:"#e6e9ee"};
-const A={seq:null,src:"pg_metric",k:0,j:0,D:null,M:null,gap:10,lo:0.5,hi:2.0,ang:60,test:"dir"};
+const A={seq:null,src:"pg_metric",k:0,j:0,D:null,M:null,gap:10,lo:0.5,hi:2.0,ang:60,test:"full"};
 const fx=(v,d=2)=>(v===null||v===undefined||!isFinite(v))?"–":Number(v).toFixed(d);
 const deg=r=>r*180/Math.PI, rad=d=>d*Math.PI/180;
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], add=(a,b,s=1)=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]];
@@ -81,7 +81,7 @@ function drawTop(R){
     { const mid=[12,13,14,15,16,17].map(i=>E[i]); g.strokeStyle=col; g.lineWidth=3.2; g.beginPath(); mid.forEach((q,i)=>{ if(i) g.lineTo(X(q),Y(q)); else g.moveTo(X(q),Y(q)); }); g.stroke();
       g.lineWidth=1.2; mid.forEach(q=>{ const n=unit(sub(c.p,q)), t=add(q,n,9/s); g.beginPath(); g.moveTo(X(q),Y(q)); g.lineTo(X(t),Y(t)); g.stroke(); });      // ticks = front side
       const o=(c===R.ck)?R.cj:R.ck, th=(c===R.ck)?R.losK:R.losJ, side=th>90?"BACK side":th>A.ang?"front, too oblique":"FRONT side";
-      const q=E[14]; g.font="bold 11px system-ui"; g.fillStyle=th>A.ang?COL.out:COL.in; g.fillText((c===R.ck?"j":"k")+" is on the "+side+" of this surface",X(q)+10,Y(q)+16); }
+      const q=E[14]; g.font="bold 11px system-ui"; g.fillStyle=th>A.ang?COL.out:COL.in; g.fillText((c===R.ck?"j":"k")+" is on the "+side+" of this surface",X(q)+16,Y(q)+30); }
     const tip=add(c.p,c.f,Math.min(c.D,18/s*3)); g.strokeStyle=col; g.lineWidth=2.4; g.beginPath(); g.moveTo(X(c.p),Y(c.p)); g.lineTo(X(tip),Y(tip)); g.stroke();
     g.fillStyle=col; g.beginPath(); g.arc(X(c.p),Y(c.p),6,0,7); g.fill();
   }
@@ -104,7 +104,7 @@ function drawView(id,S,FX,FY,colSrc,colDst,label){
     g.fillStyle=s.ok?COL.in:COL.out; g.strokeStyle=colSrc; g.lineWidth=1.2; g.beginPath(); g.arc(px,py,4.2,0,7); g.fill(); g.stroke(); });
   g.font="bold 11px system-ui"; g.textAlign="center";
   if(culled){ g.fillStyle=COL.out; g.fillText(culled+" of 30 not drawn: this camera is on the BACK side of that surface, so it cannot see these points",W/2,H-m-8); }
-  else if(rej){ g.fillStyle=COL.out; g.fillText(rej+" of 30 (rings) are inside the view but not counted: seen too obliquely"+(A.test==="full"?" or at another depth":""),W/2,H-m-8); }
+  else if(rej){ g.fillStyle=COL.out; g.fillText(rej+" of 30 (rings) are inside the view but not counted: "+(A.test==="full"?"too oblique, or not at this camera's viewing distance":"seen too obliquely"),W/2,H-m-8); }
   g.font="10px system-ui";
   g.fillStyle=COL.mut; g.textAlign="right"; g.fillText((behind?behind+" of 30 behind this camera (not drawn)   ":"")+(clipped?clipped+" at the border are further out":""),W-m,m-8); g.textAlign="left";
 }
@@ -126,18 +126,20 @@ function render(){
     ${row("distance k–j",fx(R.d,1)+" m","")}
     ${row("heading difference",fx(R.hd,0)+"°","angle between the two optical axes")}
     ${row("scene depth D<sub>k</sub> / D<sub>j</sub>",`${fx(R.ck.D,1)} m / ${fx(R.cj.D,1)} m`,"each camera's rays stop at its own D")}
-    ${row("<b style='color:"+COL.k+"'>k → j</b> counted for F",`<b>${R.nd[0]} / 30</b>`,`j is on the <b>${R.losK>90?"back side":R.losK>A.ang?"front side, but too oblique":"front side"}</b> of k's surface: ${fx(R.losK,0)}° from the surface normal (median; limit ${A.ang}°, back side beyond 90°)`)}
-    ${row("&nbsp; inside j's view, any side (old test)",`${Math.round(R.okj*30)} / 30`,`not used any more; k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
-    ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[0]} / 30`,`ends are ${fx(R.zk,1)} m deep in j (median); allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
-    ${row("<b style='color:"+COL.j+"'>j → k</b> counted for F",`<b>${R.nd[1]} / 30</b>`,`k is on the <b>${R.losJ>90?"back side":R.losJ>A.ang?"front side, but too oblique":"front side"}</b> of j's surface: ${fx(R.losJ,0)}° from the surface normal (median; limit ${A.ang}°, back side beyond 90°)`)}
-    ${row("&nbsp; inside k's view, any side (old test)",`${Math.round(R.ojk*30)} / 30`,`not used any more; j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
-    ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[1]} / 30`,`ends are ${fx(R.zj,1)} m deep in k (median); allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
-    ${row("F old (inside the view only)",fx(R.F),"the earlier definition, kept for comparison"+(R.F>=0.3?" · would pass 0.3":""))}
-    ${row("<b>F</b> = F2: + direction",`<b>${fx(R.F2)}</b>`,`the definition in use: an end also has to be seen from a similar side (lines of sight within ${A.ang}°)`+(R.F2>=0.3?" · <span style='color:var(--warn)'>passes F ≥ 0.3</span>":" · below 0.3"))}
-    ${row("F stored in the dashboard data",fx(st),isFinite(st)?(Math.abs(st-R.F2)<=0.06?"agrees with F2":"differs from F2 (A.ang/A.lo changed, or rounding)"):"no stored value")}
-    ${row("<b>F2r</b>: + direction + range",`<b>${fx(R.F2r)}</b>`,`and its depth in the other camera has to be ${A.lo}–${A.hi} × that camera's D`+(R.F2r>=0.3?" · passes 0.3":""))}
+    ${row("<b style='color:"+COL.k+"'>k → j</b> counted for F",`<b>${R.nf[0]} / 30</b>`,`points of k that j has in view, sees from the front side and at its own viewing distance`)}
+    ${row("&nbsp; 1. inside j's view (any side)",`${Math.round(R.okj*30)} / 30`,`k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
+    ${row("&nbsp; 2. and seen from the front side",`${R.nd[0]} / 30`,`j is on the <b>${R.losK>90?"back side":R.losK>A.ang?"front side, but too oblique":"front side"}</b> of k's surface: ${fx(R.losK,0)}° from the surface normal (median; limit ${A.ang}°)`)}
+    ${row("&nbsp; 3. and at a comparable depth",`${R.nf[0]} / 30`,`the points are ${fx(R.zk,1)} m deep in j (median); j looks at ${fx(R.cj.D,1)} m, so allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
+    ${row("<b style='color:"+COL.j+"'>j → k</b> counted for F",`<b>${R.nf[1]} / 30</b>`,`points of j that k has in view, sees from the front side and at its own viewing distance`)}
+    ${row("&nbsp; 1. inside k's view (any side)",`${Math.round(R.ojk*30)} / 30`,`j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
+    ${row("&nbsp; 2. and seen from the front side",`${R.nd[1]} / 30`,`k is on the <b>${R.losJ>90?"back side":R.losJ>A.ang?"front side, but too oblique":"front side"}</b> of j's surface: ${fx(R.losJ,0)}° from the surface normal (median; limit ${A.ang}°)`)}
+    ${row("&nbsp; 3. and at a comparable depth",`${R.nf[1]} / 30`,`the points are ${fx(R.zj,1)} m deep in k (median); k looks at ${fx(R.ck.D,1)} m, so allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
+    ${row("<b>F</b> (in use): direction + depth",`<b>${fx(R.F2r)}</b>`,`mean of the two counted shares`+(R.F2r>=0.3?" · <span style='color:var(--warn)'>passes F ≥ 0.3</span>":" · below 0.3"))}
+    ${row("F stored in the dashboard data",fx(st),isFinite(st)?(Math.abs(st-R.F2r)<=0.06?"agrees":"differs from the value recomputed here"):"no stored value")}
+    ${row("F direction only (previous, kept as Fdir)",fx(R.F2),"steps 1 and 2 only, no depth limit"+(R.F2>=0.3?" · would pass 0.3":""))}
+    ${row("F inside the view only (first version)",fx(R.F),"step 1 only"+(R.F>=0.3?" · would pass 0.3":""))}
   </table>
-  <div class="kh" style="margin-top:6px">${one?"<b style='color:var(--warn)'>Old test, one-sided case:</b> with the old test (any side) one direction was full and the other empty, which gave about 0.5. The F in use counts only points whose surface is seen from the front side.":
+  <div class="kh" style="margin-top:6px">${one?"<b style='color:var(--warn)'>Old test, one-sided case:</b> with the old test (any side) one direction was full and the other empty, which gave about 0.5. The F in use counts only points seen from the front side and at the viewing distance.":
     (R.okj>=0.8&&R.ojk>=0.8&&R.d>10?"<b style='color:var(--warn)'>Both directions full although the cameras are "+fx(R.d,0)+" m apart:</b> each looks at the other's scene (for example face to face).":"")}</div>`;
   $("fImgK").src=`pglsmono/img/${A.seq}/${A.k}.jpg`; $("fImgJ").src=`pglsmono/img/${A.seq}/${A.j}.jpg`;
   $("fCapK").textContent=`k = ${A.k} · t = ${fx(A.D.t[A.k],1)} s`; $("fCapJ").textContent=`j = ${A.j} · t = ${fx(A.D.t[A.j],1)} s`;
@@ -186,15 +188,16 @@ function build(){
     <h2>F analyze: the 30 rays of each camera, and where they end</h2>
     <div class="kh">Each camera casts 6 × 5 rays across its field of view; every ray stops at that camera's own scene depth D. The 30 end points form a <b>surface patch</b>
       (thick line in the top view) whose <b>front side faces its own camera</b> (short ticks). A point counts for the other camera only if that camera
-      (1) has the point inside its field of view and (2) is on the <b>front side</b> of the surface there, at most 60° from the surface normal.
-      A camera on the back side sees none of these points, so they are not drawn in its view. <b style="color:${COL.in}">Green</b> = counted, <b style="color:${COL.out}">red</b> = not counted.
-      F = mean of the two shares. The old test (inside the view, any side) and F2r (+ comparable depth) are kept in the selector for comparison. Everything here is recomputed in your browser from the stored poses and depths.</div>
+      (1) has the point inside its field of view, (2) is on the <b>front side</b> of the surface there, at most 60° from the surface normal, and
+      (3) sees the point at a depth between 0.5 and 2 times its own scene depth, i.e. at the distance where it is actually looking.
+      A camera on the back side sees none of these points, so they are not drawn in its view. <b style="color:${COL.in}">Green</b> = counted, <b style="color:${COL.out}">red</b> = not counted (rings: inside the view but failing 2 or 3).
+      F = mean of the two shares. The two earlier versions (direction only; inside the view only) are kept in the selector and in the table for comparison. Everything here is recomputed in your browser from the stored poses and depths.</div>
     <div class="ctl">
       <span><label>Sequence</label> <select id="fSeq"></select></span>
       <span><label>Values from</label> <select id="fSrc">${Object.keys(SRC).map(v=>`<option value="${v}">${SRC[v].name}</option>`).join("")}</select></span>
       <span><label style="color:${COL.k}">keyframe k</label> <input type="number" id="fK" min="0"> <input type="range" id="fKr" min="0"></span>
       <span><label style="color:${COL.j}">keyframe j</label> <input type="number" id="fJ" min="0"> <input type="range" id="fJr" min="0"></span>
-      <span><label>green / red dots show</label> <select id="fTest"><option value="dir">F = F2: + direction (in use)</option><option value="cur">old F test (inside the view only)</option><option value="full">F2r: + direction + range</option></select></span>
+      <span><label>green / red dots show</label> <select id="fTest"><option value="full">F (in use): direction + depth</option><option value="dir">previous: direction only</option><option value="cur">first version: inside the view only</option></select></span>
     </div>
     <div class="ctl" style="margin-top:6px"><span class="kh" id="fCnt"></span>
       <span><label>sort</label> <select id="fSort"><option value="far">farthest first</option><option value="F">highest F first</option></select></span></div>
@@ -203,7 +206,7 @@ function build(){
   <div class="grid">
     <div class="card"><canvas id="fTop"></canvas>
       <div class="kh lg" style="margin-top:6px"><span style="background:${COL.k};margin-left:0"></span>camera k and its rays<span style="background:${COL.j}"></span>camera j and its rays
-        <span style="background:${COL.in}"></span>end inside the other view<span style="background:${COL.out}"></span>outside &nbsp;·&nbsp; solid edges: field of view up to D; dotted: its continuation (still counts) &nbsp;·&nbsp; grey: the trajectory</div>
+        <span style="background:${COL.in}"></span>counted by the other camera<span style="background:${COL.out}"></span>outside &nbsp;·&nbsp; solid edges: field of view up to D; dotted: its continuation (still counts) &nbsp;·&nbsp; grey: the trajectory</div>
       <div class="imgs"><div><div id="fCapK"></div><img id="fImgK" style="border-color:${COL.k}" alt=""></div><div><div id="fCapJ"></div><img id="fImgJ" style="border-color:${COL.j}" alt=""></div></div>
     </div>
     <div class="card"><canvas id="fVj"></canvas><canvas id="fVk"></canvas><div id="fNum"></div></div>

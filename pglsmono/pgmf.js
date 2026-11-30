@@ -91,10 +91,13 @@ function drawView(id,S,FX,FY,colSrc,colDst,label){
   g.textAlign="right"; for(const e of [-40,-20,0,20,40]){ const y=Y(rad(e)); g.beginPath(); g.moveTo(m-4,y); g.lineTo(m,y); g.stroke(); g.fillText(e+"°",m-6,y+3); }
   g.textAlign="left"; g.fillText(label,m,m-8);
   g.fillStyle=colDst+"22"; g.strokeStyle=colDst; g.lineWidth=2; const x0=X(-FX/2), y0=Y(FY/2); g.fillRect(x0,y0,X(FX/2)-x0,Y(-FY/2)-y0); g.strokeRect(x0,y0,X(FX/2)-x0,Y(-FY/2)-y0);
-  let behind=0, clipped=0;
+  let behind=0, clipped=0, rej=0;
   S.forEach(s=>{ if(s.behind){ behind++; return; }
     let a=deg(s.az), e=deg(s.el), cl=false; if(Math.abs(a)>AX){ a=Math.sign(a)*AX; cl=true; } if(Math.abs(e)>AY){ e=Math.sign(e)*AY; cl=true; } if(cl) clipped++;
-    g.fillStyle=s.ok?COL.in:COL.out; g.strokeStyle=colSrc; g.lineWidth=1.2; g.beginPath(); g.arc(X(rad(a)),Y(rad(e)),4.2,0,7); g.fill(); g.stroke(); });
+    const px=X(rad(a)), py=Y(rad(e));
+    if(s.in&&!s.ok){ rej++; g.strokeStyle=COL.out; g.lineWidth=1.6; g.beginPath(); g.arc(px,py,4.2,0,7); g.stroke(); g.beginPath(); g.moveTo(px-3,py-3); g.lineTo(px+3,py+3); g.moveTo(px+3,py-3); g.lineTo(px-3,py+3); g.stroke(); return; }
+    g.fillStyle=s.ok?COL.in:COL.out; g.strokeStyle=colSrc; g.lineWidth=1.2; g.beginPath(); g.arc(px,py,4.2,0,7); g.fill(); g.stroke(); });
+  if(rej){ g.fillStyle=COL.out; g.font="bold 11px system-ui"; g.textAlign="center"; g.fillText(rej+" of 30 fall inside the box but are NOT counted ("+(A.test==="full"?"wrong side or depth":"seen from the wrong side")+")",W/2,H-m-8); g.font="10px system-ui"; }
   g.fillStyle=COL.mut; g.textAlign="right"; g.fillText((behind?behind+" of 30 behind this camera (not drawn)   ":"")+(clipped?clipped+" at the border are further out":""),W-m,m-8); g.textAlign="left";
 }
 function render(){
@@ -115,12 +118,12 @@ function render(){
     ${row("distance k–j",fx(R.d,1)+" m","")}
     ${row("heading difference",fx(R.hd,0)+"°","angle between the two optical axes")}
     ${row("scene depth D<sub>k</sub> / D<sub>j</sub>",`${fx(R.ck.D,1)} m / ${fx(R.cj.D,1)} m`,"each camera's rays stop at its own D")}
-    ${row("<b style='color:"+COL.k+"'>k → j</b> inside j's view",`<b>${Math.round(R.okj*30)} / 30</b>`,`k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
-    ${row("&nbsp; + seen from a similar side",`${R.nd[0]} / 30`,`lines of sight differ by ${fx(R.losK,0)}° (median); limit ${A.ang}°`)}
-    ${row("&nbsp; + at a comparable depth",`${R.nf[0]} / 30`,`ends are ${fx(R.zk,1)} m deep in j (median); allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
-    ${row("<b style='color:"+COL.j+"'>j → k</b> inside k's view",`<b>${Math.round(R.ojk*30)} / 30</b>`,`j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
-    ${row("&nbsp; + seen from a similar side",`${R.nd[1]} / 30`,`lines of sight differ by ${fx(R.losJ,0)}° (median); limit ${A.ang}°`)}
-    ${row("&nbsp; + at a comparable depth",`${R.nf[1]} / 30`,`ends are ${fx(R.zj,1)} m deep in k (median); allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
+    ${row("<b style='color:"+COL.k+"'>k → j</b> counted for F",`<b>${R.nd[0]} / 30</b>`,`k's ray ends that j sees inside its view <b>and from the front side</b> (lines of sight differ by ${fx(R.losK,0)}° median; limit ${A.ang}°)`)}
+    ${row("&nbsp; inside j's view, any side (old test)",`${Math.round(R.okj*30)} / 30`,`not used any more; k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
+    ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[0]} / 30`,`ends are ${fx(R.zk,1)} m deep in j (median); allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
+    ${row("<b style='color:"+COL.j+"'>j → k</b> counted for F",`<b>${R.nd[1]} / 30</b>`,`j's ray ends that k sees inside its view <b>and from the front side</b> (lines of sight differ by ${fx(R.losJ,0)}° median; limit ${A.ang}°)`)}
+    ${row("&nbsp; inside k's view, any side (old test)",`${Math.round(R.ojk*30)} / 30`,`not used any more; j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
+    ${row("&nbsp; counted and at a comparable depth (F2r)",`${R.nf[1]} / 30`,`ends are ${fx(R.zj,1)} m deep in k (median); allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
     ${row("F old (inside the view only)",fx(R.F),"the earlier definition, kept for comparison"+(R.F>=0.3?" · would pass 0.3":""))}
     ${row("<b>F</b> = F2: + direction",`<b>${fx(R.F2)}</b>`,`the definition in use: an end also has to be seen from a similar side (lines of sight within ${A.ang}°)`+(R.F2>=0.3?" · <span style='color:var(--warn)'>passes F ≥ 0.3</span>":" · below 0.3"))}
     ${row("F stored in the dashboard data",fx(st),isFinite(st)?(Math.abs(st-R.F2)<=0.06?"agrees with F2":"differs from F2 (A.ang/A.lo changed, or rounding)"):"no stored value")}
@@ -174,7 +177,7 @@ function build(){
   <div class="card">
     <h2>F analyze: the 30 rays of each camera, and where they end</h2>
     <div class="kh">Each camera casts 6 × 5 rays across its field of view; every ray stops at that camera's own scene depth D. An end point is
-      <b style="color:${COL.in}">green</b> if it lies inside the other camera's field of view (and in front of it), <b style="color:${COL.out}">red</b> if not.
+      <b style="color:${COL.in}">green</b> if it lies inside the other camera's field of view (and in front of it), <b style="color:${COL.out}">red</b> if not; a red ring with a cross is a point that falls inside the view but is seen from the wrong side, so it is not counted.
       F = mean of the two shares. Since 30 Nov 2026 the dashboard stores <b>F2</b>: an end point also has to be seen from a similar side (the two lines of sight within 60°), so cameras that face each other no longer count. The old test (inside the view only) and F2r (+ comparable depth) are shown for comparison; the selector switches what the dots show. Everything here is recomputed in your browser from the stored poses and depths.</div>
     <div class="ctl">
       <span><label>Sequence</label> <select id="fSeq"></select></span>

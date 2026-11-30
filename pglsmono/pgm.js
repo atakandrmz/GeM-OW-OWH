@@ -292,26 +292,30 @@ function arrow(c,q,L,i,ax,ay,ct,st,len,col,w,dash){
   c.beginPath(); c.moveTo(ex,ey); c.lineTo(ex-sx*h-sy*h*0.5,ey-sy*h+sx*h*0.5); c.lineTo(ex-sx*h+sy*h*0.5,ey-sy*h-sx*h*0.5); c.closePath(); c.fill();
 }
 function niceLen(m){const e=Math.pow(10,Math.floor(Math.log10(m))), f=m/e; return (f>=5?5:f>=2?2:1)*e;}
-/* radar of P, F, V_min for the picks: fixed to the upper right corner of the trajectory window (screen space, so zoom, pan and rotation do not move it) */
+/* four radars of P, F, V_min, one per pick, in the same 2 x 2 order as the four frames; fixed to the right edge of the
+   trajectory window over its full height (screen space, so zoom, pan and rotation do not move them) */
 function drawRadar(c,W,H,k){
-  const R=Math.max(44,Math.min(90,Math.min(W,H)*0.24)), bw=Math.max(2*R+70,176), bh=1.5*R+78, x0=W-bw-8, y0=8, cx=x0+bw/2, cy=y0+R+34;
-  const AX=[["P",-Math.PI/2,0.5],["F",-Math.PI/2+2*Math.PI/3,0.3],["V",-Math.PI/2+4*Math.PI/3,0.3]], pt=(a,v)=>[cx+R*v*Math.cos(a),cy+R*v*Math.sin(a)];
+  const cell=Math.max(70,Math.min((H-4)/2,W*0.17)), x0=W-2*cell-2, y0=(H-2*cell)/2;
+  const AX=[["P",-Math.PI/2,0.5],["F",-Math.PI/2+2*Math.PI/3,0.3],["V",-Math.PI/2+4*Math.PI/3,0.3]];
   c.save(); c.setLineDash([]); c.globalAlpha=1;
-  c.fillStyle="rgba(15,19,24,.88)"; c.strokeStyle="#2a323d"; c.lineWidth=1; c.beginPath(); c.rect(x0,y0,bw,bh); c.fill(); c.stroke();
-  [0.25,0.5,0.75,1].forEach(v=>{ c.beginPath(); AX.forEach(([,a],i)=>{const q=pt(a,v); i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}); c.closePath(); c.strokeStyle=v===1?"#4a5563":"#2a323d"; c.lineWidth=1; c.stroke(); });
-  c.font="bold 11px system-ui"; c.textAlign="center";
-  AX.forEach(([n,a,th])=>{ const e=pt(a,1); c.strokeStyle="#4a5563"; c.lineWidth=1; c.beginPath(); c.moveTo(cx,cy); c.lineTo(e[0],e[1]); c.stroke();
-    const t=pt(a,th), nx=-Math.sin(a), ny=Math.cos(a); c.strokeStyle="#e6e9ee"; c.lineWidth=2; c.beginPath(); c.moveTo(t[0]-5*nx,t[1]-5*ny); c.lineTo(t[0]+5*nx,t[1]+5*ny); c.stroke();   // operating point
-    const l=pt(a,1.2); c.fillStyle="#c9d1d9"; c.fillText(n==="V"?"Vmin":n,l[0],l[1]+4); });
-  c.font="9px system-ui"; c.fillStyle="#6b7684"; c.textAlign="left"; c.fillText("0.5",cx+3,cy-R*0.5+3); c.fillText("1",cx+3,cy-R+9);
-  const L=live(); let drawn=0;
-  L.forEach(pk=>{ const v=AX.map(([n])=>val(n,k,pk.j)); if(!v.some(isFinite)) return; drawn++;
-    c.beginPath(); AX.forEach(([,a],i)=>{const q=pt(a,isFinite(v[i])?v[i]:0); i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]);}); c.closePath();
-    c.globalAlpha=0.16; c.fillStyle=pk.c; c.fill(); c.globalAlpha=1; c.strokeStyle=pk.c; c.lineWidth=2; c.stroke();
-    AX.forEach(([,a],i)=>{ const q=pt(a,isFinite(v[i])?v[i]:0); c.beginPath(); c.arc(q[0],q[1],2.8,0,7); if(isFinite(v[i])){c.fillStyle=pk.c; c.fill();} else {c.strokeStyle=pk.c; c.lineWidth=1.2; c.stroke();} }); });
-  c.font="10px system-ui"; c.fillStyle="#8c97a6"; c.textAlign="center";
-  c.fillText(drawn?"white ticks: thresholds 0.5 / 0.3 / 0.3":"no pick with values yet",cx,y0+bh-7);
-  c.fillText("k = "+k+" vs each pick (its colour)",cx,y0+13);
+  for(let i=0;i<4;i++){
+    const pk=G.picks[i], bx=x0+(i%2)*cell, by=y0+Math.floor(i/2)*cell, R=cell*0.34, cx=bx+cell/2, cy=by+cell*0.54, pt=(a,v)=>[cx+R*v*Math.cos(a),cy+R*v*Math.sin(a)];
+    const col=pk?pk.c:"#2a323d", has=pk&&pk.j>=0;
+    c.fillStyle="rgba(15,19,24,.9)"; c.strokeStyle=has?col:"#2a323d"; c.lineWidth=has?2:1; c.beginPath(); c.rect(bx+2,by+2,cell-4,cell-4); c.fill(); c.stroke();
+    [0.25,0.5,0.75,1].forEach(v=>{ c.beginPath(); AX.forEach(([,a],q)=>{const e=pt(a,v); q?c.lineTo(e[0],e[1]):c.moveTo(e[0],e[1]);}); c.closePath(); c.strokeStyle=v===1?"#4a5563":"#2a323d"; c.lineWidth=1; c.stroke(); });
+    const v=has?AX.map(([n])=>val(n,k,pk.j)):[NaN,NaN,NaN];
+    c.textAlign="center";
+    AX.forEach(([n,a,th],q)=>{ const e=pt(a,1); c.strokeStyle="#4a5563"; c.lineWidth=1; c.beginPath(); c.moveTo(cx,cy); c.lineTo(e[0],e[1]); c.stroke();
+      const t=pt(a,th), nx=-Math.sin(a), ny=Math.cos(a); c.strokeStyle="#e6e9ee"; c.lineWidth=2; c.beginPath(); c.moveTo(t[0]-4*nx,t[1]-4*ny); c.lineTo(t[0]+4*nx,t[1]+4*ny); c.stroke();   // operating point
+      const l=pt(a,q?1.34:1.2); c.font="bold 10px system-ui"; c.fillStyle=isFinite(v[q])&&v[q]>=th?"#f0b429":"#c9d1d9";
+      const tx=(n==="V"?"V":n)+(has?" "+(isFinite(v[q])?v[q].toFixed(2):"–"):"");
+      if(q===0){ c.textAlign="center"; c.fillText(tx,cx,l[1]+2); } else if(q===1){ c.textAlign="right"; c.fillText(tx,bx+cell-7,by+cell-9); } else { c.textAlign="left"; c.fillText(tx,bx+7,by+cell-9); } });
+    c.font="bold 11px system-ui"; c.fillStyle=has?col:"#6b7684"; c.textAlign="left"; c.fillText(has?"j = "+pk.j:"no pick",bx+8,by+15);
+    if(!has||!v.some(isFinite)) continue;
+    c.beginPath(); AX.forEach(([,a],q)=>{const e=pt(a,isFinite(v[q])?v[q]:0); q?c.lineTo(e[0],e[1]):c.moveTo(e[0],e[1]);}); c.closePath();
+    c.globalAlpha=0.25; c.fillStyle=col; c.fill(); c.globalAlpha=1; c.strokeStyle=col; c.lineWidth=2; c.stroke();
+    AX.forEach(([,a],q)=>{ const e=pt(a,isFinite(v[q])?v[q]:0); c.beginPath(); c.arc(e[0],e[1],2.8,0,7); if(isFinite(v[q])){c.fillStyle=col; c.fill();} else {c.strokeStyle=col; c.lineWidth=1.2; c.stroke();} });
+  }
   c.restore();
 }
 function drawTraj(){

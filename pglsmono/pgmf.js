@@ -10,7 +10,7 @@ const SRC={pg_metric:{pose:"pg",look:"pg",D:"D",name:"VINS pose graph + Depth An
            vio_metric:{pose:"vio",look:"vio",D:"D",name:"VINS VIO + Depth Anything (metric)"},
            gt:{pose:"gt",look:"gt",D:"gt_D",name:"Ground truth (GT poses + LiDAR depth, RGB camera)"}};
 const COL={k:"#58a6ff",j:"#f0b429",in:"#3fb950",out:"#f85149",mut:"#8c97a6",line:"#2a323d",text:"#e6e9ee"};
-const A={seq:null,src:"pg_metric",k:0,j:0,D:null,M:null,gap:10,lo:0.5,hi:2.0};
+const A={seq:null,src:"pg_metric",k:0,j:0,D:null,M:null,gap:10,lo:0.5,hi:2.0,ang:60,test:"dir"};
 const fx=(v,d=2)=>(v===null||v===undefined||!isFinite(v))?"–":Number(v).toFixed(d);
 const deg=r=>r*180/Math.PI, rad=d=>d*Math.PI/180;
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], add=(a,b,s=1)=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]];
@@ -39,17 +39,20 @@ function camOf(i){ const s=SRC[A.src], P=A.D[s.pose], L=A.D.look[s.look], Dv=A.D
 function rayEnds(c,FX,FY){ const E=[]; for(let gy=0;gy<5;gy++) for(let gx=0;gx<6;gx++){
     const az=((gx+0.5)/6-0.5)*FX, el=((gy+0.5)/5-0.5)*FY, d=unit([Math.tan(az),Math.tan(el),1]);
     E.push(add(add(add(c.p,c.r,d[0]*c.D),c.u,d[1]*c.D),c.f,d[2]*c.D)); } return E; }
-function seen(c,X,FX,FY){ const v=sub(X,c.p), z=dot(v,c.f), x=dot(v,c.r), y=dot(v,c.u);
-  if(z<=0.05) return {ok:false,z,az:Math.atan2(x,Math.abs(z)<1e-9?1e-9:z),el:0,behind:true};
-  const az=Math.atan2(x,z), el=Math.atan2(y,z); return {ok:Math.abs(az)<=FX/2&&Math.abs(el)<=FY/2,z,az,el,behind:false}; }
+function seen(c,X,FX,FY,src){ const v=sub(X,c.p), z=dot(v,c.f), x=dot(v,c.r), y=dot(v,c.u);
+  const los=deg(Math.acos(Math.max(-1,Math.min(1,dot(unit(v),unit(sub(X,src.p)))))));          // angle between the two lines of sight to X
+  if(z<=0.05) return {in:false,ok:false,dir:false,full:false,los,z,az:Math.atan2(x,Math.abs(z)<1e-9?1e-9:z),el:0,behind:true};
+  const az=Math.atan2(x,z), el=Math.atan2(y,z), ins=Math.abs(az)<=FX/2&&Math.abs(el)<=FY/2, dir=ins&&los<=A.ang, full=dir&&z>=A.lo*c.D&&z<=A.hi*c.D;
+  return {in:ins,dir,full,ok:A.test==="cur"?ins:A.test==="dir"?dir:full,los,z,az,el,behind:false}; }
 function analyse(k,j){ const [fxd,fyd]=fovOf(), FX=rad(fxd), FY=rad(fyd), ck=camOf(k), cj=camOf(j);
-  const Ek=rayEnds(ck,FX,FY), Ej=rayEnds(cj,FX,FY), a=Ek.map(X=>seen(cj,X,FX,FY)), b=Ej.map(X=>seen(ck,X,FX,FY));
-  const cnt=L=>L.filter(s=>s.ok).length, rng=(L,D)=>L.filter(s=>s.ok&&s.z>=A.lo*D&&s.z<=A.hi*D).length;
-  const okj=cnt(a)/30, ojk=cnt(b)/30, med=L=>{const z=L.map(s=>s.z).sort((p,q)=>p-q); return z[15];};
-  return {ck,cj,Ek,Ej,a,b,FX,FY,okj,ojk,F:0.5*(okj+ojk),Fmin:Math.min(okj,ojk),Fr:0.5*(rng(a,cj.D)+rng(b,ck.D))/30,
+  const Ek=rayEnds(ck,FX,FY), Ej=rayEnds(cj,FX,FY), a=Ek.map(X=>seen(cj,X,FX,FY,ck)), b=Ej.map(X=>seen(ck,X,FX,FY,cj));
+  const cnt=(L,f)=>L.filter(s=>s[f]).length, med=(L,f)=>{const z=L.map(s=>s[f]).sort((p,q)=>p-q); return z[15];};
+  const okj=cnt(a,"in")/30, ojk=cnt(b,"in")/30;
+  return {ck,cj,Ek,Ej,a,b,FX,FY,okj,ojk,F:0.5*(okj+ojk),nd:[cnt(a,"dir"),cnt(b,"dir")],nf:[cnt(a,"full"),cnt(b,"full")],
+          F2:(cnt(a,"dir")+cnt(b,"dir"))/60,F2r:(cnt(a,"full")+cnt(b,"full"))/60,losK:med(a,"los"),losJ:med(b,"los"),
           d:norm(sub(ck.p,cj.p)),hd:deg(Math.acos(Math.max(-1,Math.min(1,dot(ck.f,cj.f))))),
           offK:deg(Math.acos(Math.max(-1,Math.min(1,dot(unit(sub(add(ck.p,ck.f,ck.D),cj.p)),cj.f))))),
-          offJ:deg(Math.acos(Math.max(-1,Math.min(1,dot(unit(sub(add(cj.p,cj.f,cj.D),ck.p)),ck.f))))),zk:med(a),zj:med(b)}; }
+          offJ:deg(Math.acos(Math.max(-1,Math.min(1,dot(unit(sub(add(cj.p,cj.f,cj.D),ck.p)),ck.f))))),zk:med(a,"z"),zj:med(b,"z")}; }
 
 /* ---------------------------------------------------------------- drawing */
 function prep(cv){ const r=cv.getBoundingClientRect(), dpr=window.devicePixelRatio||1; cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr);
@@ -112,12 +115,16 @@ function render(){
     ${row("distance k–j",fx(R.d,1)+" m","")}
     ${row("heading difference",fx(R.hd,0)+"°","angle between the two optical axes")}
     ${row("scene depth D<sub>k</sub> / D<sub>j</sub>",`${fx(R.ck.D,1)} m / ${fx(R.cj.D,1)} m`,"each camera's rays stop at its own D")}
-    ${row("<b style='color:"+COL.k+"'>k → j</b>",`<b>${Math.round(R.okj*30)} / 30</b>`,`k's scene centre is ${fx(R.offK,0)}° off j's axis; its ends are ${fx(R.zk,1)} m deep in j (median)`)}
-    ${row("<b style='color:"+COL.j+"'>j → k</b>",`<b>${Math.round(R.ojk*30)} / 30</b>`,`j's scene centre is ${fx(R.offJ,0)}° off k's axis; its ends are ${fx(R.zj,1)} m deep in k (median)`)}
-    ${row("<b>F recomputed here</b> (mean)",`<b>${fx(R.F)}</b>`,R.F>=0.3?"<span style='color:var(--warn)'>passes F ≥ 0.3</span>":"below 0.3")}
-    ${row("F stored by the pipeline",fx(st),isFinite(st)?(Math.abs(st-R.F)<=0.06?"agrees":"differs: the stored row used the poses known when the later keyframe arrived, here the final ones"):"no stored value")}
-    ${row("F with min of directions",fx(R.Fmin),"variant, not in the pipeline")}
-    ${row("F range-limited",fx(R.Fr),`variant: an end only counts if its depth in the other camera is ${A.lo}–${A.hi} × that camera's D`)}
+    ${row("<b style='color:"+COL.k+"'>k → j</b> inside j's view",`<b>${Math.round(R.okj*30)} / 30</b>`,`k's scene centre is ${fx(R.offK,0)}° off j's axis`)}
+    ${row("&nbsp; + seen from a similar side",`${R.nd[0]} / 30`,`lines of sight differ by ${fx(R.losK,0)}° (median); limit ${A.ang}°`)}
+    ${row("&nbsp; + at a comparable depth",`${R.nf[0]} / 30`,`ends are ${fx(R.zk,1)} m deep in j (median); allowed ${fx(A.lo*R.cj.D,1)}–${fx(A.hi*R.cj.D,1)} m`)}
+    ${row("<b style='color:"+COL.j+"'>j → k</b> inside k's view",`<b>${Math.round(R.ojk*30)} / 30</b>`,`j's scene centre is ${fx(R.offJ,0)}° off k's axis`)}
+    ${row("&nbsp; + seen from a similar side",`${R.nd[1]} / 30`,`lines of sight differ by ${fx(R.losJ,0)}° (median); limit ${A.ang}°`)}
+    ${row("&nbsp; + at a comparable depth",`${R.nf[1]} / 30`,`ends are ${fx(R.zj,1)} m deep in k (median); allowed ${fx(A.lo*R.ck.D,1)}–${fx(A.hi*R.ck.D,1)} m`)}
+    ${row("F old (inside the view only)",fx(R.F),"the earlier definition, kept for comparison"+(R.F>=0.3?" · would pass 0.3":""))}
+    ${row("<b>F</b> = F2: + direction",`<b>${fx(R.F2)}</b>`,`the definition in use: an end also has to be seen from a similar side (lines of sight within ${A.ang}°)`+(R.F2>=0.3?" · <span style='color:var(--warn)'>passes F ≥ 0.3</span>":" · below 0.3"))}
+    ${row("F stored in the dashboard data",fx(st),isFinite(st)?(Math.abs(st-R.F2)<=0.06?"agrees with F2":"differs from F2 (A.ang/A.lo changed, or rounding)"):"no stored value")}
+    ${row("<b>F2r</b>: + direction + range",`<b>${fx(R.F2r)}</b>`,`and its depth in the other camera has to be ${A.lo}–${A.hi} × that camera's D`+(R.F2r>=0.3?" · passes 0.3":""))}
   </table>
   <div class="kh" style="margin-top:6px">${one?"<b style='color:var(--warn)'>One-sided case:</b> one camera looks at the other's scene from elsewhere, so one direction is full and the other empty. The mean gives about 0.5.":
     (R.okj>=0.8&&R.ojk>=0.8&&R.d>10?"<b style='color:var(--warn)'>Both directions full although the cameras are "+fx(R.d,0)+" m apart:</b> each looks at the other's scene (for example face to face).":"")}</div>`;
@@ -168,13 +175,13 @@ function build(){
     <h2>F analyze: the 30 rays of each camera, and where they end</h2>
     <div class="kh">Each camera casts 6 × 5 rays across its field of view; every ray stops at that camera's own scene depth D. An end point is
       <b style="color:${COL.in}">green</b> if it lies inside the other camera's field of view (and in front of it), <b style="color:${COL.out}">red</b> if not.
-      F = mean of the two shares. The test is angular only: it has <b>no range limit</b> and does not compare headings, so a camera that looks towards the
-      other's scene from far away still collects all 30 end points. Everything here is recomputed in your browser from the stored poses and depths.</div>
+      F = mean of the two shares. Since 30 Nov 2026 the dashboard stores <b>F2</b>: an end point also has to be seen from a similar side (the two lines of sight within 60°), so cameras that face each other no longer count. The old test (inside the view only) and F2r (+ comparable depth) are shown for comparison; the selector switches what the dots show. Everything here is recomputed in your browser from the stored poses and depths.</div>
     <div class="ctl">
       <span><label>Sequence</label> <select id="fSeq"></select></span>
       <span><label>Values from</label> <select id="fSrc">${Object.keys(SRC).map(v=>`<option value="${v}">${SRC[v].name}</option>`).join("")}</select></span>
       <span><label style="color:${COL.k}">keyframe k</label> <input type="number" id="fK" min="0"> <input type="range" id="fKr" min="0"></span>
       <span><label style="color:${COL.j}">keyframe j</label> <input type="number" id="fJ" min="0"> <input type="range" id="fJr" min="0"></span>
+      <span><label>green / red dots show</label> <select id="fTest"><option value="dir">F = F2: + direction (in use)</option><option value="cur">old F test (inside the view only)</option><option value="full">F2r: + direction + range</option></select></span>
     </div>
     <div class="ctl" style="margin-top:6px"><span class="kh" id="fCnt"></span>
       <span><label>sort</label> <select id="fSort"><option value="far">farthest first</option><option value="F">highest F first</option></select></span></div>
@@ -201,7 +208,7 @@ function init(){
   ["tab-pgm","tab-pgk","tab-ex","tab-cmp"].forEach(id=>{ if($(id)) $(id).addEventListener("click",()=>show(false)); });
   $("fSeq").innerHTML=IDX.seqs.map(s=>`<option value="${s}">${s}</option>`).join("");
   const hs=(location.hash.match(/f=([^,&]+)/)||[])[1]; if(hs&&IDX.seqs.indexOf(hs)>=0) $("fSeq").value=hs;
-  $("fSeq").onchange=load; $("fSrc").onchange=load; $("fSort").onchange=fillList;
+  $("fSeq").onchange=load; $("fSrc").onchange=load; $("fSort").onchange=fillList; $("fTest").onchange=e=>{A.test=e.target.value; render();};
   const setK=v=>{A.k=+v; render(); fillList();}, setJ=v=>{A.j=+v; render(); fillList();};
   $("fK").onchange=e=>setK(e.target.value); $("fKr").oninput=e=>setK(e.target.value); $("fJ").onchange=e=>setJ(e.target.value); $("fJr").oninput=e=>setJ(e.target.value);
   window.addEventListener("resize",()=>{ if($("pgf").style.display!=="none") render(); });

@@ -196,13 +196,13 @@ function fillRes(){
   const k=G.k, D=G.D; let n=0,nP=0,nF=0,nV=0,n3=0,best=-1,bv=-1;
   for(let j=0;j<k;j++){ if(!old(k,j)) continue; n++;
     const p=val("P",k,j), f=val("F",k,j), v=val("V",k,j);
-    if(p>=0.5) nP++; if(f>=0.5) nF++; if(v>=0.3) nV++; if(p>=0.5&&f>=0.5&&v>=0.3) n3++; if(p>bv){bv=p;best=j;} }
+    if(p>=0.5) nP++; if(f>=0.3) nF++; if(v>=0.3) nV++; if(p>=0.5&&f>=0.3&&v>=0.3) n3++; if(p>bv){bv=p;best=j;} }
   $("gResNote").textContent=`(k = ${k})`;
   $("gTRes").innerHTML=
    `<tr><td class="k">Time / scene depth D<sub>k</sub></td><td>${fx(D.t[k],1)} s / ${sceneD(k)}</td></tr>
     <tr><td class="k">Scale fit</td><td>${D.fit[k]} <span class="k">· ${D.nlm[k]} landmarks · AbsRel ${fx(D.absrel[k],3)}</span></td></tr>
     <tr><td class="k">Earlier keyframes ≥ ${G.gap} s older</td><td>${n}</td></tr>
-    <tr><td class="k">P ≥ 0.5 / F ≥ 0.5 / V<sub>min</sub> ≥ 0.3</td><td>${nP} / ${nF} / ${nV}</td></tr>
+    <tr><td class="k">P ≥ 0.5 / F ≥ 0.3 / V<sub>min</sub> ≥ 0.3</td><td>${nP} / ${nF} / ${nV}</td></tr>
     <tr><td class="k">All three</td><td><b>${n3}</b></td></tr>
     <tr><td class="k">Highest P</td><td>${best>=0&&bv>0?`${fx(bv,3)} <span class="k">with j = ${best} (${fx(dist(k,best),1)} m, ${fx(D.t[k]-D.t[best],1)} s earlier)</span>`:"–"}</td></tr>`;
 }

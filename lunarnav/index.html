@@ -68,20 +68,111 @@ canvas{width:100%;display:block}
 .hint{color:var(--muted);font-size:12px;margin-top:4px}
 
 </style>
-<link rel="stylesheet" href="pgm.css?v=202612032149">
+<link rel="stylesheet" href="pgm.css?v=202612032209">
 </head>
 <body>
 <header>
   <h1>LunarNav <span class="k" style="font-size:11px;font-weight:400">PGLS on the lunar simulator</span></h1>
-  <div class="tabs"><button class="tab on" id="tab-pgm">LunarNav</button><button class="tab" id="tab-ex" style="display:none"></button><button class="tab" id="tab-cmp" style="display:none"></button><a class="tab" href="../" style="text-decoration:none;color:var(--accent)">&larr; loop-closure dashboard (M3ED)</a></div>
+  <div class="tabs"><button class="tab on" id="tab-pgm">LunarNav</button><button class="tab" id="tab-ex">Sequence explorer</button><button class="tab" id="tab-cmp">Compare configurations</button><a class="tab" href="../" style="text-decoration:none;color:var(--accent)">&larr; loop-closure dashboard (M3ED)</a></div>
   <span class="k" id="status"></span>
 </header>
 <div id="pgm"></div>
-<div id="app" style="display:none"></div>
-<div id="cmp" style="display:none"></div>
-<script src="data/index.js?v=202612032149"></script>
-<script src="pgm.js?v=202612032149"></script>
-<script src="pgmkl.js?v=202612032149"></script>
-<script src="pgmf.js?v=202612032149"></script>
+<style>#app #left-top{max-height:56vh;overflow:auto} #app #imgs{min-height:150px}</style>
+<div id="app" style="display:none">
+  <div class="col">
+    <div class="card" id="left-top">
+      <div class="row" style="margin-bottom:8px">
+        <label>Sequence</label><select id="selSeq" style="flex:1"></select>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <label>Configuration</label><select id="selCfg" style="flex:1"></select>
+      </div>
+      <div class="row" style="margin-bottom:8px" title="P, F and V_min of every detected pair, computed offline from the simulator pose and the LiDAR depth; a pair is a true loop when the chosen score passes its operating point">
+        <label>GT loop label</label><select id="gtLab" style="flex:1"><option value="P">P &ge; 0.5 (pose, default)</option><option value="F">F &ge; 0.3 (view overlap)</option><option value="V">V_min &ge; 0.3 (mutual visibility)</option></select>
+      </div>
+      <div class="row" id="repBox" style="margin-bottom:8px;display:none"><label>Repetition</label><select id="selRep" style="flex:1"></select></div>
+      <h2>Sequence</h2>
+      <table id="tSeq"></table>
+      <h2 style="margin-top:10px">Result <span class="k" id="resNote"></span></h2>
+      <table id="tRes"></table>
+      <div id="warns"></div>
+    </div>
+    <div class="card" id="pairs">
+      <h2>Detected loop pair <span class="k" style="font-weight:400">(TP = <span class="gtLabTxt">P &ge; 0.5</span>, ground truth)</span></h2>
+      <div id="pairhead"></div>
+      <div id="imgs">
+        <div class="imgbox" id="imgA"></div>
+        <div class="imgbox" id="imgB"></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="pPrev">&#9664;</button><button id="pNext">&#9654;</button>
+        <select id="pFilter">
+          <option value="all">all detected</option><option value="acc">accepted only</option><option value="rej">rejected only</option>
+          <option value="tp">TP only</option><option value="fp">FP only</option>
+        </select>
+        <label><input type="checkbox" id="pFollow" checked> follow animation</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card" id="right-top">
+      <div class="alrow" title="The Umeyama (SE3, no scale) alignment of the estimate to the ground truth is fitted on the first N matched poses of the open-loop VIO and applied unchanged to every trajectory and ATE value">
+        <span class="k">Umeyama alignment on first</span>
+        <span id="alBtns"></span>
+        <span class="k" id="alInfo"></span>
+      </div>
+      <div class="ctl">
+        <button title="start / pause the animation" id="bPlay" class="primary">&#9654; Play</button>
+        <button title="show the full sequence (end result)" id="bEnd">End result</button>
+        <input type="range" id="slider" min="0" max="1000" value="1000">
+        <span id="tlabel" class="k"></span>
+        <label>speed <select id="speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option><option>50</option></select>&times;</label>
+        <label>view <select id="plane"><option value="xz" selected>x-z</option><option value="xy">x-y</option><option value="yz">y-z</option></select></label>
+        <label><input type="checkbox" id="cGhost" checked> before-closure ghost</label>
+        <label><input type="checkbox" id="cRej"> rejected pairs</label>
+        <label><input type="checkbox" id="cOpen"> open-loop VIO</label>
+        <label title="rotate the view so the long axis of the trajectory fills the panel"><input type="checkbox" id="cRot" checked> rotate to fit</label>
+        <label title="stretch to the panel (distorts the aspect ratio)"><input type="checkbox" id="cStretch"> stretch</label>
+        <button id="bReset" title="reset zoom and pan">Reset view</button>
+      </div>
+      <div class="cv"><canvas id="cvTraj"></canvas></div>
+      <div class="leg" style="margin-top:6px">
+        <span><i style="border-color:#c9d1d9"></i>ground truth</span>
+        <span><i style="border-color:#58a6ff"></i>estimate (after closure)</span>
+        <span><i style="border-color:#f0883e;border-top-style:dashed"></i>estimate just before closure</span>
+        <span><i style="border-color:#3fb950"></i>accepted &amp; TP</span>
+        <span><i style="border-color:#f85149"></i>accepted &amp; FP</span>
+        <span><i style="border-color:#6b7684;border-top-style:dotted"></i>rejected</span>
+      </div>
+    </div>
+    <div class="card" id="right-bot">
+      <h2>ATE evolution &mdash; running ATE (Umeyama on <span id="alTitle">first 100</span> poses); arrows: <span class="tp">green = closure lowered ATE</span>, <span class="fp">red = raised it</span> &middot; click to seek</h2>
+      <div class="cv"><canvas id="cvAte"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div id="cmp" style="display:none">
+  <div class="row" style="margin-bottom:10px">
+    <label>Scope</label><select id="cmpSeq"></select>
+    <span class="hint">ATE change = final ATE &minus; ATE of the same run without loop closure (negative = better). One row per VINS run found in <code>E:\LunarNav\vins_results\&lt;run&gt;\&lt;method&gt;</code>. TP / FP from the ground truth (simulator pose + LiDAR depth).</span>
+    <label>GT loop label</label><select id="gtLab2"><option value="P">P &ge; 0.5 (default)</option><option value="F">F &ge; 0.3</option><option value="V">V_min &ge; 0.3</option></select>
+  </div>
+  <div class="card" style="margin-bottom:10px"><h2>Filter</h2><div class="row" id="cmpFilters"></div></div>
+  <div class="card" style="margin-bottom:10px"><h2>All configurations (click a column header to sort)</h2><div style="overflow:auto"><table id="cmpTable"></table></div></div>
+  <div class="grid2">
+    <div class="card"><h2>ATE change by configuration</h2><div style="height:300px;position:relative;overflow:auto"><canvas id="cvBar" style="position:absolute;inset:0;height:100%"></canvas></div></div>
+    <div class="card"><h2>Applied loops: true vs false positives (<span class="gtLabTxt">P &ge; 0.5</span>) and true loops missed</h2><div style="height:300px;position:relative"><canvas id="cvTpfp" style="position:absolute;inset:0;height:100%"></canvas></div></div>
+  </div>
+  <div class="card" style="margin-top:10px" id="cardMatrix"><h2>ATE change per sequence &times; configuration (click a cell to open it)</h2><div style="overflow:auto"><table class="matrix" id="matrix"></table></div></div>
+  <div class="card" style="margin-top:10px" id="cardOverlay"><h2 id="overlayTitle">Running ATE of the selected configurations</h2><div style="height:320px;position:relative"><canvas id="cvOverlay" style="position:absolute;inset:0;height:100%"></canvas></div><div class="leg" id="overlayLeg"></div></div>
+</div>
+<script src="data/index.js?v=202612032209"></script>
+<script src="pgm.js?v=202612032209"></script>
+<script src="pgmkl.js?v=202612032209"></script>
+<script src="pgmf.js?v=202612032209"></script>
+<script src="explorer/summary.js?v=202612032209"></script>
+<script src="ex.js?v=202612032209"></script>
 </body>
 </html>

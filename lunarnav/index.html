@@ -68,7 +68,7 @@ canvas{width:100%;display:block}
 .hint{color:var(--muted);font-size:12px;margin-top:4px}
 
 </style>
-<link rel="stylesheet" href="pgm.css?v=202612051423">
+<link rel="stylesheet" href="pgm.css?v=202612051842">
 </head>
 <body>
 <header>
@@ -77,7 +77,7 @@ canvas{width:100%;display:block}
   <span class="k" id="status"></span>
 </header>
 <div id="pgm"></div>
-<style>#app #left-top{max-height:56vh;overflow:auto} #app #imgs{min-height:150px}</style>
+<style>#app #left-top{max-height:56vh;overflow:auto} #app #imgs{min-height:150px} #rbTabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)} #rbOpts select{font-size:11px}</style>
 <div id="app" style="display:none">
   <div class="col">
     <div class="card" id="left-top">
@@ -136,6 +136,19 @@ canvas{width:100%;display:block}
         <label title="stretch to the panel (distorts the aspect ratio)"><input type="checkbox" id="cStretch"> stretch</label>
         <button id="bReset" title="reset zoom and pan">Reset view</button>
       </div>
+      <div class="ctl" id="tvRow">
+        <label title="overlay: the aligned estimate on top of the ground truth. offset: after the alignment the estimate is shifted along an axis, so the loop links on the estimate and on the ground truth can be seen separately">trajectory view <select id="tvMode"><option value="overlay">overlay</option><option value="offset">offset (loops on both)</option></select></label>
+        <span id="tvOpts" style="display:none">shift along <select id="tvAxis"><option value="auto">view's vertical axis</option><option value="x">x</option><option value="y">y</option><option value="z">z</option></select>
+          by <input id="tvAmt" type="number" step="1" placeholder="auto" style="width:64px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:2px 6px"> m
+          <label title="all true loops of the ground truth (for every keyframe the best earlier keyframe passing the GT loop label), drawn on the ground truth"><input type="checkbox" id="lGt" checked> true loops (GT)</label>
+          <label title="the detected / applied pairs drawn between the ground-truth poses of the two keyframes"><input type="checkbox" id="lGtDet" checked> detections on GT</label></span>
+        <span class="k">pairs:</span>
+        <label><input type="checkbox" id="lApp" checked> applied</label>
+        <label><input type="checkbox" id="lTp" checked> <span class="tp">TP</span></label>
+        <label><input type="checkbox" id="lFp" checked> <span class="fp">FP</span></label>
+        <label title="pairs whose GT label is unknown"><input type="checkbox" id="lNa" checked> unlabelled</label>
+        <span class="k">(rejected pairs: the checkbox above)</span>
+      </div>
       <div class="cv"><canvas id="cvTraj"></canvas></div>
       <div class="leg" style="margin-top:6px">
         <span><i style="border-color:#c9d1d9"></i>ground truth</span>
@@ -147,8 +160,16 @@ canvas{width:100%;display:block}
       </div>
     </div>
     <div class="card" id="right-bot">
-      <h2>ATE evolution &mdash; running ATE (Umeyama on <span id="alTitle">first 100</span> poses); arrows: <span class="tp">green = closure lowered ATE</span>, <span class="fp">red = raised it</span> &middot; click to seek</h2>
-      <div class="cv"><canvas id="cvAte"></canvas></div>
+      <div class="row" id="rbTabs" style="margin-bottom:6px;gap:4px">
+        <button data-v="ate" class="on">ATE evolution</button><button data-v="kf">Keyframe: masks + features</button><button data-v="cond">Ill conditions</button>
+        <span id="rbOpts" class="k" style="margin-left:8px"></span>
+      </div>
+      <h2 id="rbH-ate">ATE evolution &mdash; running ATE (Umeyama on <span id="alTitle">first 100</span> poses); arrows: <span class="tp">green = closure lowered ATE</span>, <span class="fp">red = raised it</span> &middot; click to seek</h2>
+      <h2 id="rbH-kf" style="display:none">Keyframe at the current time &mdash; SAM 2 mask (<span style="color:#f0b429">rock</span>, <span style="color:#4c9be8">crater</span>) and every feature VINS tracks (filled = tracked, ring = new in this frame) &middot; play / slider / pair buttons move it</h2>
+      <h2 id="rbH-cond" style="display:none">Ill conditions over time &mdash; VIO drift, features per region, what the masks show; <span class="fp">red bands</span> = ill condition, orange = the 3 s before the drift onset &middot; click to seek</h2>
+      <div class="cv" id="rbAte"><canvas id="cvAte"></canvas></div>
+      <div class="cv" id="rbKf" style="display:none"><canvas id="cvKf"></canvas></div>
+      <div class="cv" id="rbCond" style="display:none"><canvas id="cvCond"></canvas></div>
     </div>
   </div>
 </div>
@@ -165,14 +186,15 @@ canvas{width:100%;display:block}
     <div class="card"><h2>ATE change by configuration</h2><div style="height:300px;position:relative;overflow:auto"><canvas id="cvBar" style="position:absolute;inset:0;height:100%"></canvas></div></div>
     <div class="card"><h2>Applied loops: true vs false positives (<span class="gtLabTxt">P &ge; 0.5</span>) and true loops missed</h2><div style="height:300px;position:relative"><canvas id="cvTpfp" style="position:absolute;inset:0;height:100%"></canvas></div></div>
   </div>
+  <div class="card" style="margin-top:10px" id="cardIll"><h2>Ill conditions before the drift &mdash; mean (min) over the 3 s before the VIO error passes <span id="illFail">10</span> m; runs that did not drift: the same seconds as the median onset (<span id="illRef">–</span> s). <span class="k">scope: the sequence chosen above (or the only one)</span></h2><div style="overflow:auto"><table id="illTable"></table></div><div class="k" id="illNote" style="margin-top:6px"></div></div>
   <div class="card" style="margin-top:10px" id="cardMatrix"><h2>ATE change per sequence &times; configuration (click a cell to open it)</h2><div style="overflow:auto"><table class="matrix" id="matrix"></table></div></div>
   <div class="card" style="margin-top:10px" id="cardOverlay"><h2 id="overlayTitle">Running ATE of the selected configurations</h2><div style="height:320px;position:relative"><canvas id="cvOverlay" style="position:absolute;inset:0;height:100%"></canvas></div><div class="leg" id="overlayLeg"></div></div>
 </div>
-<script src="data/index.js?v=202612051423"></script>
-<script src="pgm.js?v=202612051423"></script>
-<script src="pgmkl.js?v=202612051423"></script>
-<script src="pgmf.js?v=202612051423"></script>
-<script src="explorer/summary.js?v=202612051423"></script>
-<script src="ex.js?v=202612051423"></script>
+<script src="data/index.js?v=202612051842"></script>
+<script src="pgm.js?v=202612051842"></script>
+<script src="pgmkl.js?v=202612051842"></script>
+<script src="pgmf.js?v=202612051842"></script>
+<script src="explorer/summary.js?v=202612051842"></script>
+<script src="ex.js?v=202612051842"></script>
 </body>
 </html>

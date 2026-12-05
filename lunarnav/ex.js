@@ -221,11 +221,20 @@ function stepPair(d){
 }
 
 /* ------------------------------------------------------------------ explorer: trajectory */
+/* trajectory view: "overlay" (estimate on top of the ground truth) or "offset" (after the alignment the estimate is
+   shifted along a chosen axis, so the loop-closure links on the estimate and on the ground truth do not overlap) */
+const TV = {mode:"overlay", axis:"auto", amt:null};
+function tvShift(){ // [dx, dy] in plane coordinates, plus the name of the axis
+  if(TV.mode!=="offset") return [0,0,""];
+  const ax=S.plane[0], ay=S.plane[1], A=TV.axis==="auto"?ay:TV.axis;
+  let d=TV.amt; if(d===null||!isFinite(d)){ let lo=1e9,hi=-1e9; for(const v of D.gt[A]){lo=Math.min(lo,v);hi=Math.max(hi,v);} d=Math.max(5,1.15*(hi-lo)); } // auto: just clear of the GT
+  return [A===ax?d:0, A===ay?d:0, A, d];
+}
 function computeBounds(){
   // view: optional PCA rotation so the long axis of the trajectory lies along the (wide) panel, then fit + zoom/pan
-  const ax=S.plane[0], ay=S.plane[1]; const pts=[];
-  const add=(p)=>{for(let i=0;i<p.t.length;i+=2) pts.push([p[ax][i],p[ay][i]]);};
-  add(D.gt); add(C.final); if($("cOpen").checked) add(C.open);
+  const ax=S.plane[0], ay=S.plane[1]; const pts=[]; const [dx,dy]=tvShift();
+  const add=(p,sh)=>{for(let i=0;i<p.t.length;i+=2) pts.push([p[ax][i]+(sh?dx:0),p[ay][i]+(sh?dy:0)]);};
+  add(D.gt,false); add(C.final,true); if($("cOpen").checked) add(C.open,true);
   let th=0;
   if($("cRot").checked && pts.length>3){
     let mx=0,my=0; pts.forEach(q=>{mx+=q[0];my+=q[1]}); mx/=pts.length; my/=pts.length;
@@ -239,6 +248,7 @@ function computeBounds(){
   S.view={z:1,px:0,py:0};
 }
 function niceLen(m){const e=Math.pow(10,Math.floor(Math.log10(m))), f=m/e; return (f>=5?5:f>=2?2:1)*e;}
+const chk=id=>{const e=$(id); return e?e.checked:true;};
 function drawTraj(){
   const [c,W,H]=setupCanvas($("cvTraj")); c.clearRect(0,0,W,H);
   if(!D||!C) return; if(!bounds) computeBounds();
@@ -248,53 +258,70 @@ function drawTraj(){
   let sx=(W-2*pad)/bw, sy=(H-2*pad)/bh;
   if(!stretch){ sx=sy=Math.min(sx,sy); }
   const V=S.view, cx=W/2, cy=H/2, mu=(bounds[0]+bounds[1])/2, mv=(bounds[2]+bounds[3])/2;
-  // world (plane coords) -> screen
+  const [dx,dy,shAx,shD]=tvShift(), off=TV.mode==="offset";
+  // world (plane coords) -> screen; SE = the same for the (shifted) estimate
   const SC=(x,y)=>{const u=x*ct+y*st, v=-x*st+y*ct; return [cx+V.px+V.z*sx*(u-mu), cy+V.py-V.z*sy*(v-mv)];};
+  const SE=(x,y)=>SC(x+dx,y+dy);
   S.sc=SC;
-  const poly=(p,tmax,style,w,dash)=>{
+  const poly=(p,tmax,style,w,dash,F)=>{ F=F||SC;
     c.beginPath(); let started=false;
-    for(let i=0;i<p.t.length;i++){ if(p.t[i]>tmax) break; const q=SC(p[ax][i],p[ay][i]); if(!started){c.moveTo(q[0],q[1]);started=true}else c.lineTo(q[0],q[1]);}
-    const e=posAt(p,tmax,ax,ay); if(started&&e&&tmax<p.t[p.t.length-1]){const q=SC(e[0],e[1]); c.lineTo(q[0],q[1]);}
+    for(let i=0;i<p.t.length;i++){ if(p.t[i]>tmax) break; const q=F(p[ax][i],p[ay][i]); if(!started){c.moveTo(q[0],q[1]);started=true}else c.lineTo(q[0],q[1]);}
+    const e=posAt(p,tmax,ax,ay); if(started&&e&&tmax<p.t[p.t.length-1]){const q=F(e[0],e[1]); c.lineTo(q[0],q[1]);}
     c.strokeStyle=style;c.lineWidth=w;c.setLineDash(dash||[]);c.stroke();c.setLineDash([]);
   };
   const t = isFinite(S.t)? S.t : D.duration;
   // ground truth (faint future, solid past)
   poly(D.gt, 1e9, "rgba(201,209,217,.18)", 1.5);
   poly(D.gt, t, "#c9d1d9", 2.2);
-  if($("cOpen").checked) poly(C.open, t, "rgba(140,151,166,.7)", 1.2, [4,4]);
+  // true loops of the ground truth (best earlier keyframe per keyframe, current GT label)
+  const GL=D.gt_loops&&D.gt_loops[GTC];
+  if(GL && chk("lGt")){
+    c.strokeStyle="rgba(63,185,80,.28)"; c.lineWidth=1;
+    for(let i=0;i<GL.ti.length;i++){ if(GL.ti[i]>t) break; const a=posAt(D.gt,GL.tj[i],ax,ay), b=posAt(D.gt,GL.ti[i],ax,ay); if(!a||!b) continue;
+      const qa=SC(a[0],a[1]), qb=SC(b[0],b[1]); c.beginPath(); c.moveTo(qa[0],qa[1]); c.lineTo(qb[0],qb[1]); c.stroke(); }
+  }
+  if($("cOpen").checked) poly(C.open, t, "rgba(140,151,166,.7)", 1.2, [4,4], SE);
   const est=estPath(C,t), j=activeOpt(C,t);
   if($("cGhost").checked && j>=0){
     const age = t - C.opts[j].t, win = D.duration*0.06+3;
-    if(age<=win) poly(C.opts[j].before, C.opts[j].t, "#f0883e", 2, [6,4]);
+    if(age<=win) poly(C.opts[j].before, C.opts[j].t, "#f0883e", 2, [6,4], SE);
   }
-  poly(est, t, "#58a6ff", 2.6);
-  // pairs
+  poly(est, t, "#58a6ff", 2.6, null, SE);
+  // pairs: on the estimate (shifted) and, in the offset view, also at the ground-truth poses
   const P=pairsOf(C), sel=(filteredPairs()[S.pairIdx]||null), showRej=$("cRej").checked;
-  const seg=(p)=>{const a=posAt(est,p.to,ax,ay), b=posAt(est,p.t,ax,ay); return (a&&b)?[SC(a[0],a[1]),SC(b[0],b[1])]:null;};
-  const drawPair=(p,hl)=>{
-    if(!p.ok && !showRej && !hl) return; const sg=seg(p); if(!sg) return;
-    const col = p.ok ? (p.tp===0?"#f85149":(p.tp===1?"#3fb950":"#9aa5b1")) : "rgba(150,160,172,.8)";
+  const shown=p=> (p.ok? chk("lApp") : showRej) && !(p.tp===1&&!chk("lTp")) && !(p.tp===0&&!chk("lFp")) && !(p.tp!==0&&p.tp!==1&&!chk("lNa"));
+  const segOn=(path,F,p)=>{const a=posAt(path,p.to,ax,ay), b=posAt(path,p.t,ax,ay); return (a&&b)?[F(a[0],a[1]),F(b[0],b[1])]:null;};
+  const colOf=p=> p.tp===0?"#f85149":(p.tp===1?"#3fb950":"#9aa5b1");
+  const drawPair=(p,hl,path,F,faint)=>{
+    if(!hl && !shown(p)) return; const sg=segOn(path,F,p); if(!sg) return;
+    const col = p.ok||off ? colOf(p) : "rgba(150,160,172,.8)";
+    c.globalAlpha = faint?0.55:1;
     c.beginPath(); c.moveTo(sg[0][0],sg[0][1]); c.lineTo(sg[1][0],sg[1][1]);
     c.strokeStyle=col; c.lineWidth=hl?3.5:(p.ok?1.8:1); c.setLineDash(p.ok?[]:[3,3]); c.stroke(); c.setLineDash([]);
     if(p.ok||hl){ c.fillStyle=col; for(const q of sg){c.beginPath();c.arc(q[0],q[1],hl?4.5:2.8,0,7);c.fill();} }
+    c.globalAlpha=1;
   };
-  for(const p of P){ if(p.t>t) break; if(p!==sel) drawPair(p,false); }
+  const gtDet = off && chk("lGtDet");
+  for(const p of P){ if(p.t>t) break; if(p===sel) continue; drawPair(p,false,est,SE,false); if(gtDet) drawPair(p,false,D.gt,SC,true); }
   if(sel && sel.t<=t){
-    const sg=seg(sel);
-    if(sg){ c.beginPath(); c.moveTo(sg[0][0],sg[0][1]); c.lineTo(sg[1][0],sg[1][1]); c.strokeStyle="rgba(255,255,255,.85)"; c.lineWidth=6; c.stroke(); }
-    drawPair(sel,true);
+    for(const [path,F] of (gtDet?[[est,SE],[D.gt,SC]]:[[est,SE]])){ const sg=segOn(path,F,sel);
+      if(sg){ c.beginPath(); c.moveTo(sg[0][0],sg[0][1]); c.lineTo(sg[1][0],sg[1][1]); c.strokeStyle="rgba(255,255,255,.85)"; c.lineWidth=6; c.stroke(); }
+      drawPair(sel,true,path,F,false); }
   }
   // current positions + start
   const pe=posAt(est,t,ax,ay), pg=posAt(D.gt,t,ax,ay);
   if(pg){const q=SC(pg[0],pg[1]);c.fillStyle="#c9d1d9";c.beginPath();c.arc(q[0],q[1],5,0,7);c.fill();}
-  if(pe){const q=SC(pe[0],pe[1]);c.fillStyle="#58a6ff";c.strokeStyle="#fff";c.lineWidth=1.5;c.beginPath();c.arc(q[0],q[1],5,0,7);c.fill();c.stroke();}
+  if(pe){const q=SE(pe[0],pe[1]);c.fillStyle="#58a6ff";c.strokeStyle="#fff";c.lineWidth=1.5;c.beginPath();c.arc(q[0],q[1],5,0,7);c.fill();c.stroke();}
+  if(off&&pe&&pg){ const a=SC(pg[0],pg[1]), b=SE(pe[0],pe[1]); c.strokeStyle="rgba(88,166,255,.35)"; c.setLineDash([2,3]); c.lineWidth=1; c.beginPath(); c.moveTo(a[0],a[1]); c.lineTo(b[0],b[1]); c.stroke(); c.setLineDash([]); }
   const q0=SC(D.gt[ax][0],D.gt[ay][0]); c.fillStyle="#3fb950"; c.fillRect(q0[0]-4,q0[1]-4,8,8);
   c.fillStyle="#8c97a6"; c.font="11px system-ui"; c.fillText("start",q0[0]+7,q0[1]-6);
   // scale bar (metres along the horizontal screen axis)
   const mpp=1/(V.z*sx); const L=niceLen(mpp*90), px=L/mpp;
   c.strokeStyle="#c9d1d9"; c.lineWidth=2; c.beginPath(); c.moveTo(12,H-14); c.lineTo(12+px,H-14); c.moveTo(12,H-18); c.lineTo(12,H-10); c.moveTo(12+px,H-18); c.lineTo(12+px,H-10); c.stroke();
   c.fillStyle="#c9d1d9"; c.fillText((L>=1?L.toFixed(0):L.toFixed(2))+" m",16+px,H-10);
-  c.fillStyle="#6b7684"; c.fillText(`plane ${S.plane}${$("cRot").checked?" · rotated "+(S.theta*57.296).toFixed(0)+"°":""}${stretch?" · stretched":""} · wheel = zoom, drag = pan, double-click = reset`, 12, 14);
+  const offTxt = off ? (dx||dy ? ` · estimate shifted ${fx(shD,1)} m along ${shAx}` : ` · shift axis ${shAx} is out of this view -- pick another axis or view`) : "";
+  c.fillStyle="#6b7684"; c.fillText(`plane ${S.plane}${$("cRot").checked?" · rotated "+(S.theta*57.296).toFixed(0)+"°":""}${stretch?" · stretched":""}${offTxt} · wheel = zoom, drag = pan, double-click = reset`, 12, 14);
+  if(off){ c.textAlign="right"; c.fillStyle="#8c97a6"; c.fillText("lower: ground truth (true loops, detections at the GT poses)  ·  shifted: estimate (detections)", W-10, 14); c.textAlign="left"; }
 }
 
 /* ------------------------------------------------------------------ explorer: ATE evolution */
@@ -343,7 +370,7 @@ function drawAte(){
 }
 
 /* ------------------------------------------------------------------ render + animation */
-function renderAll(){ if(!C) return; fillResTable(); updatePairViewer(); drawTraj(); drawAte();
+function renderAll(){ if(!C) return; fillResTable(); updatePairViewer(); drawTraj(); drawRB();
   const t=isFinite(S.t)?S.t:D.duration; $("tlabel").textContent=`${fx(t,1)} / ${fx(D.duration,1)} s`; }
 function tick(ts){
   if(S.playing){
@@ -381,7 +408,7 @@ async function selectCfg(k,keepRep){
   let c; try{ c=await loadCfg(S.seq,k,S.rep);}catch(e){ $("status").textContent=e.message; return; }
   $("status").textContent=""; repBox(k); 
   S.cfg=k; C=c; bounds=null; S.pairIdx=-1; lastPairKey=""; setPlaying(false); S.t=Infinity; $("slider").value=1000;
-  computeBounds(); renderAll();
+  computeBounds(); renderAll(); rbOpts(); loadAux().then(()=>{ if(C===c) drawRB(); });
 }
 
 /* ------------------------------------------------------------------ comparison tab */
@@ -469,6 +496,7 @@ function buildCmp(){
   $("cardMatrix").style.display = cmpScope==="ALL"?"block":"none";
   $("cardOverlay").style.display = cmpScope==="ALL"?"none":"block";
   if(cmpScope==="ALL") buildMatrix(vis); else buildOverlay(vis);
+  buildIll(vis);
 }
 function hSize(id,n,per){ const h=Math.max(300,n*per+50); $(id).parentElement.style.height=h+"px"; }
 function drawBars(A,order){
@@ -548,6 +576,11 @@ $("speed").onchange=e=>S.speed=+e.target.value; S.speed=+$("speed").value;
 $("plane").onchange=e=>{S.plane=e.target.value;bounds=null;computeBounds();renderAll();};
 S.plane=$("plane").value;
 ["cGhost","cRej"].forEach(id=>$(id).onchange=renderAll);
+["lGt","lGtDet","lApp","lTp","lFp","lNa"].forEach(id=>{ const e=$(id); if(e) e.onchange=renderAll; });
+(function(){ const m=$("tvMode"), ax=$("tvAxis"), am=$("tvAmt"); if(!m) return;
+  const upd=()=>{ TV.mode=m.value; TV.axis=ax.value; const v=parseFloat(am.value); TV.amt=isFinite(v)?v:null;
+    $("tvOpts").style.display=TV.mode==="offset"?"":"none"; bounds=null; if(D&&C){ computeBounds(); renderAll(); } };
+  m.onchange=upd; ax.onchange=upd; am.onchange=upd; am.oninput=upd; })();
 ["cOpen","cRot"].forEach(id=>$(id).onchange=()=>{bounds=null;computeBounds();renderAll();});
 $("cStretch").onchange=()=>{S.view={z:1,px:0,py:0};renderAll();};
 $("bReset").onclick=()=>{bounds=null;computeBounds();renderAll();};
@@ -565,6 +598,140 @@ $("pPrev").onclick=()=>stepPair(-1); $("pNext").onclick=()=>stepPair(1);
 $("cvAte").addEventListener("click",ev=>{ if(!D) return; const r=ev.target.getBoundingClientRect(); const L=46,R=10;
   const f=Math.min(1,Math.max(0,(ev.clientX-r.left-L)/(r.width-L-R))); setPlaying(false); S.t=f*D.duration; $("slider").value=Math.round(1000*f); renderAll(); });
 window.addEventListener("resize",()=>{ if($("app").style.display!=="none") renderAll(); else if($("cmp").style.display==="block") buildCmp(); });
+
+/* ------------------------------------------------------------------ right-bottom: keyframe view + ill conditions */
+const ILL = {rocks:3, rockFeat:10};                 // ill condition: fewer visible rocks / fewer features on rocks
+let RB = "ate", OVL = "";                          // active view, overlay mask set ("" = the run's own)
+window.CONDD=window.CONDD||{}; window.PTSD=window.PTSD||{}; window.SCENE=window.SCENE||{};
+const auxLoading = {};
+function loadJs(src){ if(auxLoading[src]) return auxLoading[src];
+  return auxLoading[src]=new Promise(res=>{ const s=document.createElement("script"); s.src=src+"?v="+EXV; s.onload=()=>res(true); s.onerror=()=>res(false); document.head.appendChild(s); }); }
+function cfgFile(k){ return CM[k]?CM[k].file:k; }
+function condOf(){ return window.CONDD[S.seq+"|"+S.cfg]; }
+function maskSetOf(){ const c=condOf(); return OVL || (c&&c.masks) || ((D.mask_sets||[])[0]||""); }
+async function loadAux(){
+  if(!D||!S.cfg) return; const f=cfgFile(S.cfg), id=S.seq+"|"+S.cfg;
+  if(!window.CONDD[id]) await loadJs(`explorer/${S.seq}/${f}_cond.js`);
+  const ms=maskSetOf(); if(ms && !window.SCENE[S.seq+"|"+ms]) await loadJs(`explorer/${S.seq}/scene_${ms}.js`);
+  if(RB==="kf" && CM[S.cfg]&&CM[S.cfg].has_pts && !window.PTSD[id]) await loadJs(`explorer/${S.seq}/${f}_pts.js`);
+}
+function rbOpts(){
+  const el=$("rbOpts"); if(RB==="ate"){ el.innerHTML=""; return; }
+  const sets=D.mask_sets||[], c=condOf(), own=c&&c.masks;
+  el.innerHTML=`mask shown <select id="ovlSel"><option value="">${own?"the run's own ("+own+")":"none / first"}</option>${sets.map(s=>`<option value="${s}">${s}</option>`).join("")}</select>`+
+    (RB==="cond"?` · ill: &lt; ${ILL.rocks} rocks visible or &lt; ${ILL.rockFeat} features on rocks`:"");
+  $("ovlSel").value=OVL; $("ovlSel").onchange=async e=>{OVL=e.target.value; await loadAux(); drawRB();};
+}
+function setRB(v){
+  RB=v; document.querySelectorAll("#rbTabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));
+  ["ate","kf","cond"].forEach(x=>{ $("rb"+x.charAt(0).toUpperCase()+x.slice(1)).style.display=x===v?"":"none"; $("rbH-"+x).style.display=x===v?"":"none"; });
+  rbOpts(); loadAux().then(drawRB);
+}
+document.querySelectorAll("#rbTabs button").forEach(b=>b.onclick=()=>setRB(b.dataset.v));
+function drawRB(){ if(RB==="ate") drawAte(); else if(RB==="kf") drawKf(); else drawCond(); }
+
+/* --- keyframe: image + mask + features */
+const imgCache={}, maskCache={}, ptsCache={};
+function getImg(src,cb){ let e=imgCache[src]; if(e){ if(e.complete&&e.naturalWidth) return e; return e._bad?false:null; }
+  e=new Image(); e.onload=()=>cb&&cb(); e.onerror=()=>{ e._bad=true; cb&&cb(); }; e.src=src; imgCache[src]=e; return null; }
+function getMask(src,cb){                  // transparent coloured overlay PNG (written by lunarnav.cond)
+  let e=maskCache[src]; if(e){ if(e.complete&&e.naturalWidth) return e; return e._bad?false:null; }
+  e=new Image(); e.onload=()=>cb&&cb(); e.onerror=()=>{ e._bad=true; cb&&cb(); }; e.src=src+"?v="+EXV; maskCache[src]=e; return null; }
+function ptsAt(k){
+  const id=S.seq+"|"+S.cfg, P=window.PTSD[id]; if(!P) return null;
+  if(!ptsCache[id]){ const bin=atob(P.b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); ptsCache[id]={u,dv:new DataView(u.buffer)}; }
+  const i=P.k.indexOf(k); if(i<0) return []; const {dv}=ptsCache[id], out=[];
+  for(let j=P.off[i]; j<P.off[i+1]; j++){ const o=j*5; out.push([dv.getUint16(o,true),dv.getUint16(o+2,true),dv.getUint8(o+4)]); }
+  return out;
+}
+function nearestThumb(t){ const kt=D.kf_t||[], th=D.thumbs||[]; let b=-1,bd=1e9; for(const k of th){ const d=Math.abs(kt[k]-t); if(d<bd){bd=d;b=k;} } return b; }
+function drawKf(){
+  const [c,W,H]=setupCanvas($("cvKf")); c.clearRect(0,0,W,H); if(!D||!C) return;
+  const t=isFinite(S.t)?S.t:D.duration, k=nearestThumb(t);
+  c.fillStyle="#8c97a6"; c.font="12px system-ui";
+  if(k<0){ c.fillText("no keyframe images for this sequence",12,20); return; }
+  const im=getImg(`img/${D.name}/${k}.jpg`, drawKf);
+  if(!im){ c.fillText(im===false?`no image for keyframe ${k}`:"loading image …",12,20); return; }
+  const iw=im.naturalWidth, ih=im.naturalHeight, sc=Math.min((W-170)/iw,(H-8)/ih), dw=iw*sc, dh=ih*sc, ox=4, oy=4;
+  c.drawImage(im,ox,oy,dw,dh);
+  const ms=maskSetOf(); let mnote="no mask";
+  if(ms){ const mk=getMask(`explorer/${D.name}/ovl/${ms}/${k}.png`, drawKf); if(mk){ c.drawImage(mk,ox,oy,dw,dh); mnote="mask "+ms; } else mnote=(mk===false?"no mask file ":"loading mask ")+ms; }
+  const P=window.PTSD[S.seq+"|"+S.cfg], pts=ptsAt(k), cnt=[0,0,0], nw=[0,0,0];
+  if(pts){ const sx=dw/P.W, sy=dh/P.H;
+    for(const [x,y,code] of pts){ const r=code&3, isNew=(code>>2)&1, col=r===0?"#f0b429":r===1?"#4cc9f0":"#e6e9ee"; cnt[r]++; if(isNew) nw[r]++;
+      const X=ox+x*sx, Y=oy+y*sy; c.beginPath(); c.arc(X,Y,isNew?4:2.6,0,7);
+      if(isNew){ c.strokeStyle=col; c.lineWidth=1.6; c.stroke(); } else { c.fillStyle=col; c.fill(); c.strokeStyle="rgba(0,0,0,.6)"; c.lineWidth=.6; c.stroke(); } } }
+  // side panel
+  const x0=ox+dw+12; let y=18; const line=(s,col)=>{ c.fillStyle=col||"#c9d1d9"; c.fillText(s,x0,y); y+=17; };
+  c.font="12px system-ui"; line(`t = ${fx(D.kf_t[k],2)} s (keyframe ${k})`); line(mnote,"#8c97a6");
+  if(pts){ const n=cnt[0]+cnt[1]+cnt[2]; line(`${n} features`); line(`rock    ${cnt[0]} (${nw[0]} new)`,"#f0b429"); line(`crater  ${cnt[1]} (${nw[1]} new)`,"#4cc9f0"); line(`else    ${cnt[2]} (${nw[2]} new)`,"#e6e9ee");
+    if(n) line(`${fx(100*cnt[0]/n,0)} % rock · ${fx(100*cnt[1]/n,0)} % crater`,"#8c97a6"); }
+  else line(CM[S.cfg]&&CM[S.cfg].group==="sam"?"loading features …":"no feature log (run without the patch)","#8c97a6");
+  const sc2=window.SCENE[S.seq+"|"+ms];
+  if(sc2){ const i=Math.min(sc2.t.length-1,Math.max(0,Math.round(t/0.1))); y+=6;
+    line(`visible: ${sc2.n_rock[i]} rocks, ${sc2.n_crater[i]} craters`); line(`touching pairs ${sc2.near[i]} · rock area ${fx(sc2.rock_pct[i],1)} %`,"#8c97a6");
+    const ill=(sc2.n_rock[i]!==null&&sc2.n_rock[i]<ILL.rocks)||(pts&&cnt[0]<ILL.rockFeat);
+    if(ill) line("⚠ ill condition","#f85149"); }
+  const cd=condOf(); if(cd){ const i=Math.min(cd.t.length-1,Math.max(0,Math.round(t/0.1))); y+=6;
+    line(`VIO error ${cd.err[i]===null?"–":fx(cd.err[i],1)+" m"}`, cd.err[i]>cd.fail_m?"#f85149":"#c9d1d9");
+    if(cd.t_fail!==null) line(`drift onset ${fx(cd.t_fail,1)} s`,"#f0883e"); }
+}
+
+/* --- ill conditions over time */
+function drawCond(){
+  const [c,W,H]=setupCanvas($("cvCond")); c.clearRect(0,0,W,H); if(!D||!C) return;
+  const cd=condOf(); c.font="11px system-ui"; c.fillStyle="#8c97a6";
+  if(!cd){ c.fillText("loading … (or no ill-condition data: rebuild the page with 04_build_web.bat)",12,18); return; }
+  const sc=window.SCENE[S.seq+"|"+maskSetOf()], T1=D.duration, L=46,R=10, top=6, gap=8, panels=4, ph=(H-top-20-gap*(panels-1))/panels;
+  const X=x=>L+x/T1*(W-L-R), ts=cd.t, N=ts.length;
+  const ill=new Array(N).fill(false);
+  for(let i=0;i<N;i++){ const si=sc?Math.min(sc.t.length-1,i):-1;
+    if(sc&&sc.n_rock[si]!==null&&sc.n_rock[si]<ILL.rocks) ill[i]=true;
+    if(cd.tracked_rock&&cd.tracked_rock[i]!==null&&cd.tracked_rock[i]<ILL.rockFeat&&cd.masks) ill[i]=true; }
+  const panel=(j,title,ymax,series,opt={})=>{ const y0=top+j*(ph+gap), Y=v=>y0+ph-(opt.log?(Math.log10(Math.max(v,opt.lo))-Math.log10(opt.lo))/(Math.log10(ymax)-Math.log10(opt.lo)):v/ymax)*ph;
+    c.fillStyle="rgba(248,81,73,.13)"; for(let i=0;i<N;i++) if(ill[i]) c.fillRect(X(ts[i]),y0,Math.max(1,X(ts[i]+0.1)-X(ts[i])),ph);
+    if(cd.t_fail!==null){ c.fillStyle="rgba(240,136,62,.18)"; c.fillRect(X(cd.t_fail-(D.win_s||3)),y0,X(cd.t_fail)-X(cd.t_fail-(D.win_s||3)),ph); }
+    c.strokeStyle="#242c37"; c.lineWidth=1; c.strokeRect(L,y0,W-L-R,ph);
+    c.fillStyle="#8c97a6"; c.fillText(title,L+4,y0+11); c.fillText(opt.log?ymax+"":String(ymax),4,y0+9); c.fillText(opt.log?String(opt.lo):"0",4,y0+ph);
+    if(opt.hline!==undefined){ c.strokeStyle="rgba(248,81,73,.6)"; c.setLineDash([4,3]); c.beginPath(); c.moveTo(L,Y(opt.hline)); c.lineTo(W-R,Y(opt.hline)); c.stroke(); c.setLineDash([]); }
+    series.forEach(([arr,col,w,tt])=>{ if(!arr) return; c.beginPath(); let s=false; const tv=tt||ts;
+      for(let i=0;i<arr.length;i++){ const v=arr[i]; if(v===null){s=false;continue;} const x=X(tv[i]), y=Y(Math.min(v,ymax)); if(!s){c.moveTo(x,y);s=true}else c.lineTo(x,y); }
+      c.strokeStyle=col; c.lineWidth=w||1.4; c.stroke(); });
+    if(opt.legend){ let lx=W-R-6; c.textAlign="right"; opt.legend.slice().reverse().forEach(([s,col])=>{ c.fillStyle=col; c.fillText(s,lx,y0+11); lx-=c.measureText(s).width+12; }); c.textAlign="left"; }
+  };
+  panel(0,"VIO position error [m] (log)",1000,[[cd.err,"#ff6b6b",1.6]],{log:true,lo:0.1,hline:cd.fail_m});
+  panel(1,"tracked features per region",150,[[cd.tracked_else,"#c9d1d9"],[cd.tracked_rock,"#f0b429",1.8],[cd.tracked_crater,"#4cc9f0"]],{hline:ILL.rockFeat,legend:[["else","#c9d1d9"],["rock","#f0b429"],["crater","#4cc9f0"]]});
+  const mx=sc?Math.max(5,...sc.n_rock.filter(v=>v!==null),...sc.n_crater.filter(v=>v!==null)):10;
+  panel(2,"visible in the mask "+(maskSetOf()||"(none)"),mx,sc?[[sc.n_rock,"#f0b429",1.6,sc.t],[sc.n_crater,"#4cc9f0",1.4,sc.t],[sc.near,"#f85149",1.2,sc.t]]:[],{hline:ILL.rocks,legend:[["rocks","#f0b429"],["craters","#4cc9f0"],["touching pairs","#f85149"]]});
+  panel(3,"image cells (of 48) with a feature  ·  rock area %×4",48,[[cd.grid,"#3fb950"],sc?[sc.rock_pct.map(v=>v===null?null:4*v),"#f0b429",1.2,sc.t]:[null]],{legend:[["cells","#3fb950"],["rock area ×4","#f0b429"]]});
+  const tc=isFinite(S.t)?Math.min(S.t,T1):T1; c.strokeStyle="#58a6ff"; c.lineWidth=1.5; c.beginPath(); c.moveTo(X(tc),top); c.lineTo(X(tc),H-20); c.stroke();
+  if(cd.t_fail!==null){ c.strokeStyle="#f0883e"; c.setLineDash([5,3]); c.beginPath(); c.moveTo(X(cd.t_fail),top); c.lineTo(X(cd.t_fail),H-20); c.stroke(); c.setLineDash([]); }
+  c.fillStyle="#8c97a6"; const nx=Math.max(2,Math.floor((W-L-R)/80)); for(let i=0;i<=nx;i++){ const v=T1*i/nx; c.fillText(v.toFixed(0)+" s",X(v)-10,H-6); }
+}
+$("cvCond").addEventListener("click",ev=>{ if(!D) return; const r=ev.target.getBoundingClientRect(); const f=Math.min(1,Math.max(0,(ev.clientX-r.left-46)/(r.width-56)));
+  setPlaying(false); S.t=f*D.duration; $("slider").value=Math.round(1000*f); renderAll(); });
+
+/* --- compare tab: ill conditions before the drift */
+function buildIll(vis){
+  const seq=cmpScope==="ALL"?SUM.seqs[0]:cmpScope, dd=SUM.data[seq]||{}, d0=window.SEQ&&window.SEQ[seq];
+  $("illFail").textContent=d0&&d0.fail_m?d0.fail_m:10; $("illRef").textContent=d0&&d0.t_fail_ref!==null&&d0.t_fail_ref!==undefined?fx(d0.t_fail_ref,1):"–";
+  const rows=vis.map(k=>({k,r:dd[k]})).filter(x=>x.r&&x.r.cond&&x.r.cond.win);
+  const mm=(w,a)=>w[a+"_mean"]===null||w[a+"_mean"]===undefined?"–":`${fx(w[a+"_mean"],1)} <span class="k">(${fx(w[a+"_min"],0)})</span>`;
+  const cols=[["visible rocks","n_rock"],["visible craters","n_crater"],["touching pairs","near"],["rock area %","rock_pct"],["spread (of 12)","spread"],["tracked on rocks","tracked_rock"],["tracked on craters","tracked_crater"],["new on rocks","new_rock"],["image cells (of 48)","grid"]];
+  let h=`<tr><th>Configuration</th><th>outcome</th><th>drift onset</th><th>window</th>${cols.map(c=>`<th>${c[0]}</th>`).join("")}</tr>`;
+  rows.sort((a,b)=>(b.r.cond.failed-a.r.cond.failed)||((a.r.cond.t_fail||0)-(b.r.cond.t_fail||0)));
+  rows.forEach(({k,r})=>{ const cd=r.cond, w=cd.win;
+    h+=`<tr><td>${cfgLabel(k)}</td><td>${cd.failed?'<span class="fp">drifted</span>':'<span class="tp">ok</span>'}</td><td>${cd.t_fail===null?"–":fx(cd.t_fail,1)+" s"}</td><td class="k">${fx(w.t0,1)}–${fx(w.t1,1)} s</td>`+
+       cols.map(([n,a])=>`<td>${mm(w,a)}</td>`).join("")+"</tr>"; });
+  const grp=f=>rows.filter(x=>x.r.cond.failed===f).map(x=>x.r.cond.win), avg=(L,a)=>{const v=L.map(w=>w[a+"_mean"]).filter(v=>v!==null&&v!==undefined); return v.length?v.reduce((x,y)=>x+y,0)/v.length:null;};
+  const F=grp(true), O=grp(false);
+  if(F.length&&O.length) h+=`<tr style="border-top:2px solid var(--line)"><td><b>mean of the drifted runs</b> (${F.length})</td><td></td><td></td><td></td>${cols.map(([n,a])=>`<td><b class="fp">${fx(avg(F,a),1)}</b></td>`).join("")}</tr>`+
+     `<tr><td><b>mean of the runs that did not drift</b> (${O.length})</td><td></td><td></td><td></td>${cols.map(([n,a])=>`<td><b class="tp">${fx(avg(O,a),1)}</b></td>`).join("")}</tr>`;
+  if(!rows.length) h=`<tr><td class="k">no ill-condition data yet -- rebuild the page with 04_build_web.bat</td></tr>`;
+  $("illTable").innerHTML=h;
+  $("illNote").textContent="Scene columns (rocks, craters, touching pairs, area, spread) come from the run's own SAM 2 masks; runs without masks (baseline, controls) have no scene values. "+
+    "'tracked on rocks' counts the features VINS was tracking inside rock masks. A run counts as drifted when its VIO error vs the ground truth exceeds the threshold at any time.";
+}
 
 function labelSelects(){ ["gtLab","gtLab2"].forEach(id=>{ const el=$(id); if(!el) return; el.value=GTC; el.onchange=e=>setLabel(e.target.value); });
   document.querySelectorAll(".gtLabTxt").forEach(e=>e.innerHTML=`${GTN()} &ge; ${LTH[GTC]}`); }

@@ -228,14 +228,25 @@ function stepPair(d){
    time    -- both trajectories lifted along an axis in proportion to time (a space-time view): a revisit sits above the
               first visit, so every loop link becomes a long line between the two passes; the estimate is also moved
               sideways (along the other axis of the view) so the two can be compared */
-const TV = {mode:"overlay", axis:"auto", amt:null};
+const TV = {mode:"overlay", axis:"auto", amt:null, src:"gt", minDt:0};
 function tvXf(){
   const ax=S.plane[0], ay=S.plane[1], A=TV.axis==="auto"?ay:TV.axis, B=(A===ax?ay:ax);
   const rng=k=>{ let lo=1e9,hi=-1e9; for(const v of D.gt[k]){lo=Math.min(lo,v);hi=Math.max(hi,v);} return hi-lo; };
   const vis=(A===ax||A===ay), z=(x,y)=>[x,y];
   const put=(axis,d)=>[axis===ax?d:0, axis===ay?d:0];
-  if(TV.mode==="offset"){ const d=(TV.amt!==null&&isFinite(TV.amt))?TV.amt:Math.max(5,1.15*rng(A)), [dx,dy]=put(A,d);
-    return {gt:(x,y,t)=>[x,y], est:(x,y,t)=>[x+dx,y+dy], txt: vis?`estimate shifted ${fx(d,1)} m along ${A}`:`shift axis ${A} is out of this view -- pick another axis or view`}; }
+  if(TV.mode==="offset"){
+    const SRC=TV.src==="est"?C.final:D.gt, nm=TV.src==="est"?"estimate":"ground truth", user=(TV.amt!==null&&isFinite(TV.amt));
+    let dx,dy,d,how;
+    if(TV.axis==="auto"){       // beside or above, in the view as drawn (after "rotate to fit"), whichever leaves the plot larger
+      const th=S.theta||0, ct=Math.cos(th), st=Math.sin(th); let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+      for(let i=0;i<SRC.t.length;i++){ const x=SRC[ax][i], y=SRC[ay][i]; if(!isFinite(x)||!isFinite(y)) continue;
+        const u=x*ct+y*st, v=-x*st+y*ct; u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v); }
+      const Lu=Math.max(1,u1-u0), Lv=Math.max(1,v1-v0), cv=$("cvTraj"), W=cv.clientWidth||1000, H=cv.clientHeight||300;
+      const side=Math.min(W/(2.15*Lu),H/Lv)>=Math.min(W/Lu,H/(2.15*Lv));
+      d=user?TV.amt:1.15*(side?Lu:Lv); [dx,dy]=side?[ct*d,st*d]:[-st*d,ct*d]; how=side?"to the right":"upwards";
+    } else { d=user?TV.amt:Math.max(5,1.15*rng(A)); [dx,dy]=put(A,d); how=vis?`along ${A}`:""; }
+    return {gt:(x,y,t)=>[x,y], est:(x,y,t)=>[x,y], copy:(x,y,t)=>[x+dx,y+dy],
+            txt: (TV.axis==="auto"||vis)?`copy of the ${nm} ${fx(d,1)} m ${how}`:`shift axis ${A} is out of this view -- pick another axis or view`}; }
   if(TV.mode==="time"){ const k=(TV.amt!==null&&isFinite(TV.amt))?TV.amt:Math.max(0.05,1.5*Math.max(rng(ax),rng(ay))/D.duration);
     const [lx,ly]=put(A,1), side=1.2*rng(B), [sx_,sy_]=put(B,side);
     return {gt:(x,y,t)=>[x+lx*k*t, y+ly*k*t], est:(x,y,t)=>[x+lx*k*t+sx_, y+ly*k*t+sy_],
@@ -254,6 +265,7 @@ function computeBounds(){
     th=0.5*Math.atan2(2*sxy,sxx-syy);       // angle of the principal axis
   }
   S.theta=th; const ct=Math.cos(th), st=Math.sin(th);
+  if(X.copy){ const X2=tvXf(); add(TV.src==="est"?C.final:D.gt,X2.copy); }   // the copy is placed in the rotated view
   let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
   pts.forEach(q=>{const u=q[0]*ct+q[1]*st, v=-q[0]*st+q[1]*ct; u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);});
   const mu=(u1-u0)*0.04+0.3, mv=(v1-v0)*0.04+0.3; bounds=[u0-mu,u1+mu,v0-mv,v1+mv];
@@ -288,13 +300,20 @@ function drawTraj(){
   poly(D.gt, t, "#c9d1d9", 2.2);
   // true loops of the ground truth (best earlier keyframe per keyframe, current GT label)
   const GL=D.gt_loops&&D.gt_loops[GTC];
+  const est=estPath(C,t), j=activeOpt(C,t);
+  // offset view: a shifted copy of the chosen trajectory; links go from the original (old keyframe) to the copy (new keyframe)
+  const CP = XF.copy ? (x,y,tt)=>{const q=XF.copy(x,y,tt); return SC0(q[0],q[1]);} : null;
+  const SRCP = TV.src==="est" ? est : D.gt, SRCF = TV.src==="est" ? SE : SG;
+  if(CP){ poly(SRCP, 1e9, "rgba(201,209,217,.12)", 1.2, null, CP); poly(SRCP, t, TV.src==="est"?"rgba(88,166,255,.75)":"rgba(201,209,217,.75)", 1.8, null, CP); }
   if(GL && chk("lGt")){
-    c.strokeStyle="rgba(63,185,80,.28)"; c.lineWidth=1;
-    for(let i=0;i<GL.ti.length;i++){ if(GL.ti[i]>t) break; const a=posAt(D.gt,GL.tj[i],ax,ay), b=posAt(D.gt,GL.ti[i],ax,ay); if(!a||!b) continue;
-      const qa=SG(a[0],a[1],GL.tj[i]), qb=SG(b[0],b[1],GL.ti[i]); c.beginPath(); c.moveTo(qa[0],qa[1]); c.lineTo(qb[0],qb[1]); c.stroke(); }
+    c.strokeStyle=CP?"rgba(63,185,80,.35)":"rgba(63,185,80,.28)"; c.lineWidth=1;
+    for(let i=0;i<GL.ti.length;i++){ if(GL.ti[i]>t) break; if(GL.ti[i]-GL.tj[i]<TV.minDt) continue;
+      let qa,qb;
+      if(CP){ const a=posAt(SRCP,GL.tj[i],ax,ay), b=posAt(SRCP,GL.ti[i],ax,ay); if(!a||!b) continue; qa=SRCF(a[0],a[1],GL.tj[i]); qb=CP(b[0],b[1],GL.ti[i]); }
+      else { const a=posAt(D.gt,GL.tj[i],ax,ay), b=posAt(D.gt,GL.ti[i],ax,ay); if(!a||!b) continue; qa=SG(a[0],a[1],GL.tj[i]); qb=SG(b[0],b[1],GL.ti[i]); }
+      c.beginPath(); c.moveTo(qa[0],qa[1]); c.lineTo(qb[0],qb[1]); c.stroke(); }
   }
   if($("cOpen").checked) poly(C.open, t, "rgba(140,151,166,.7)", 1.2, [4,4], SE);
-  const est=estPath(C,t), j=activeOpt(C,t);
   if($("cGhost").checked && j>=0){
     const age = t - C.opts[j].t, win = D.duration*0.06+3;
     if(age<=win) poly(C.opts[j].before, C.opts[j].t, "#f0883e", 2, [6,4], SE);
@@ -302,11 +321,11 @@ function drawTraj(){
   poly(est, t, "#58a6ff", 2.6, null, SE);
   // pairs: on the estimate (shifted) and, in the offset view, also at the ground-truth poses
   const P=pairsOf(C), sel=(filteredPairs()[S.pairIdx]||null), showRej=$("cRej").checked;
-  const shown=p=> (p.ok? chk("lApp") : showRej) && !(p.tp===1&&!chk("lTp")) && !(p.tp===0&&!chk("lFp")) && !(p.tp!==0&&p.tp!==1&&!chk("lNa"));
-  const segOn=(path,F,p)=>{const a=posAt(path,p.to,ax,ay), b=posAt(path,p.t,ax,ay); return (a&&b)?[F(a[0],a[1],p.to),F(b[0],b[1],p.t)]:null;};
+  const shown=p=> (p.ok? chk("lApp") : showRej) && (p.t-p.to>=TV.minDt) && !(p.tp===1&&!chk("lTp")) && !(p.tp===0&&!chk("lFp")) && !(p.tp!==0&&p.tp!==1&&!chk("lNa"));
+  const segOn=(path,F,p,F2)=>{const a=posAt(path,p.to,ax,ay), b=posAt(path,p.t,ax,ay); return (a&&b)?[F(a[0],a[1],p.to),(F2||F)(b[0],b[1],p.t)]:null;};
   const colOf=p=> p.tp===0?"#f85149":(p.tp===1?"#3fb950":"#9aa5b1");
-  const drawPair=(p,hl,path,F,faint)=>{
-    if(!hl && !shown(p)) return; const sg=segOn(path,F,p); if(!sg) return;
+  const drawPair=(p,hl,path,F,faint,F2)=>{
+    if(!hl && !shown(p)) return; const sg=segOn(path,F,p,F2); if(!sg) return;
     const col = p.ok||off ? colOf(p) : "rgba(150,160,172,.8)";
     c.globalAlpha = faint?0.55:1;
     c.beginPath(); c.moveTo(sg[0][0],sg[0][1]); c.lineTo(sg[1][0],sg[1][1]);
@@ -314,27 +333,29 @@ function drawTraj(){
     if(p.ok||hl){ c.fillStyle=col; for(const q of sg){c.beginPath();c.arc(q[0],q[1],hl?4.5:2.8,0,7);c.fill();} }
     c.globalAlpha=1;
   };
-  const gtDet = off && chk("lGtDet");
-  for(const p of P){ if(p.t>t) break; if(p===sel) continue; drawPair(p,false,est,SE,false); if(gtDet) drawPair(p,false,D.gt,SG,true); }
+  const gtDet = TV.mode==="time" && chk("lGtDet");
+  // which (path, transform of the old end, transform of the new end) the pairs are drawn on
+  const layers = CP ? [[SRCP,SRCF,CP]] : (gtDet ? [[est,SE,SE],[D.gt,SG,SG]] : [[est,SE,SE]]);
+  for(const p of P){ if(p.t>t) break; if(p===sel) continue; layers.forEach(([path,F,F2],li)=>drawPair(p,false,path,F,li>0,F2)); }
   if(sel && sel.t<=t){
-    for(const [path,F] of (gtDet?[[est,SE],[D.gt,SG]]:[[est,SE]])){ const sg=segOn(path,F,sel);
+    for(const [path,F,F2] of layers){ const sg=segOn(path,F,sel,F2);
       if(sg){ c.beginPath(); c.moveTo(sg[0][0],sg[0][1]); c.lineTo(sg[1][0],sg[1][1]); c.strokeStyle="rgba(255,255,255,.85)"; c.lineWidth=6; c.stroke(); }
-      drawPair(sel,true,path,F,false); }
+      drawPair(sel,true,path,F,false,F2); }
   }
   // current positions + start
   const pe=posAt(est,t,ax,ay), pg=posAt(D.gt,t,ax,ay);
   if(pg){const q=SG(pg[0],pg[1],t);c.fillStyle="#c9d1d9";c.beginPath();c.arc(q[0],q[1],5,0,7);c.fill();}
   if(pe){const q=SE(pe[0],pe[1],t);c.fillStyle="#58a6ff";c.strokeStyle="#fff";c.lineWidth=1.5;c.beginPath();c.arc(q[0],q[1],5,0,7);c.fill();c.stroke();}
-  if(off&&pe&&pg){ const a=SG(pg[0],pg[1],t), b=SE(pe[0],pe[1],t); c.strokeStyle="rgba(88,166,255,.35)"; c.setLineDash([2,3]); c.lineWidth=1; c.beginPath(); c.moveTo(a[0],a[1]); c.lineTo(b[0],b[1]); c.stroke(); c.setLineDash([]); }
+  if(TV.mode==="time"&&pe&&pg){ const a=SG(pg[0],pg[1],t), b=SE(pe[0],pe[1],t); c.strokeStyle="rgba(88,166,255,.35)"; c.setLineDash([2,3]); c.lineWidth=1; c.beginPath(); c.moveTo(a[0],a[1]); c.lineTo(b[0],b[1]); c.stroke(); c.setLineDash([]); }
   const q0=SG(D.gt[ax][0],D.gt[ay][0],D.gt.t[0]); c.fillStyle="#3fb950"; c.fillRect(q0[0]-4,q0[1]-4,8,8);
   c.fillStyle="#8c97a6"; c.font="11px system-ui"; c.fillText("start",q0[0]+7,q0[1]-6);
   // scale bar (metres along the horizontal screen axis)
   const mpp=1/(V.z*sx); const L=niceLen(mpp*90), px=L/mpp;
   c.strokeStyle="#c9d1d9"; c.lineWidth=2; c.beginPath(); c.moveTo(12,H-14); c.lineTo(12+px,H-14); c.moveTo(12,H-18); c.lineTo(12,H-10); c.moveTo(12+px,H-18); c.lineTo(12+px,H-10); c.stroke();
   c.fillStyle="#c9d1d9"; c.fillText((L>=1?L.toFixed(0):L.toFixed(2))+" m",16+px,H-10);
-  const offTxt = off ? " · "+XF.txt : "";
+  const offTxt = (off ? " · "+XF.txt : "") + (!off&&TV.minDt>0?` · loops ≥ ${TV.minDt} s apart`:"");
   c.fillStyle="#6b7684"; c.fillText(`plane ${S.plane}${$("cRot").checked?" · rotated "+(S.theta*57.296).toFixed(0)+"°":""}${stretch?" · stretched":""}${offTxt} · wheel = zoom, drag = pan, double-click = reset`, 12, 14);
-  if(off){ c.textAlign="right"; c.fillStyle="#8c97a6"; c.fillText(TV.mode==="time"?"space-time view: later = higher · loops join the two passes · ground truth and the estimate side by side":"ground truth (true loops, detections at the GT poses) and the shifted estimate (detections)", W-10, 28); c.textAlign="left"; }
+  if(off){ c.textAlign="right"; c.fillStyle="#8c97a6"; c.fillText((TV.mode==="time"?"space-time view: later = higher · loops join the two passes · ground truth and the estimate side by side":"links: old keyframe on the trajectory → new keyframe on the shifted copy")+(TV.minDt>0?` · only loops ≥ ${TV.minDt} s apart`:""), W-10, 28); c.textAlign="left"; }
 }
 
 /* ------------------------------------------------------------------ explorer: ATE evolution */
@@ -421,6 +442,7 @@ async function selectCfg(k,keepRep){
   let c; try{ c=await loadCfg(S.seq,k,S.rep);}catch(e){ $("status").textContent=e.message; return; }
   $("status").textContent=""; repBox(k); 
   S.cfg=k; C=c; bounds=null; S.pairIdx=-1; lastPairKey=""; setPlaying(false); S.t=Infinity; $("slider").value=1000;
+  { const dt=$("tvDt"); if(dt&&D){ dt.max=Math.ceil(D.duration); if(+dt.value>dt.max){ dt.value=dt.max; TV.minDt=+dt.max; $("tvDtLab").textContent=dt.max; } } }
   computeBounds(); renderAll(); rbOpts(); loadAux().then(()=>{ if(C===c) drawRB(); });
 }
 
@@ -591,7 +613,11 @@ S.plane=$("plane").value;
 ["cGhost","cRej"].forEach(id=>$(id).onchange=renderAll);
 ["lGt","lGtDet","lApp","lTp","lFp","lNa"].forEach(id=>{ const e=$(id); if(e) e.onchange=renderAll; });
 (function(){ const m=$("tvMode"), ax=$("tvAxis"), am=$("tvAmt"); if(!m) return;
+  const sr=$("tvSrc"), dt=$("tvDt");
+  if(dt){ dt.oninput=()=>{ TV.minDt=+dt.value; $("tvDtLab").textContent=dt.value; if(D&&C) renderAll(); }; }
+  if(sr){ sr.onchange=()=>{ TV.src=sr.value; bounds=null; if(D&&C){ computeBounds(); renderAll(); } }; }
   const upd=()=>{ TV.mode=m.value; TV.axis=ax.value; const v=parseFloat(am.value); TV.amt=isFinite(v)?v:null;
+    if($("tvSrcBox")) $("tvSrcBox").style.display=TV.mode==="offset"?"":"none"; if($("tvGtDetBox")) $("tvGtDetBox").style.display=TV.mode==="time"?"":"none";
     $("tvOpts").style.display=TV.mode!=="overlay"?"":"none"; $("tvUnit").textContent=TV.mode==="time"?"m per second":"m"; bounds=null; if(D&&C){ computeBounds(); renderAll(); } };
   m.onchange=upd; ax.onchange=upd; am.onchange=upd; am.oninput=upd; })();
 ["cOpen","cRot"].forEach(id=>$(id).onchange=()=>{bounds=null;computeBounds();renderAll();});

@@ -68,7 +68,7 @@ canvas{width:100%;display:block}
 .hint{color:var(--muted);font-size:12px;margin-top:4px}
 
 </style>
-<link rel="stylesheet" href="pgm.css?v=202612051842">
+<link rel="stylesheet" href="pgm.css?v=202612052014">
 </head>
 <body>
 <header>
@@ -111,6 +111,7 @@ canvas{width:100%;display:block}
           <option value="tp">TP only</option><option value="fp">FP only</option>
         </select>
         <label><input type="checkbox" id="pFollow" checked> follow animation</label>
+        <label title="draw the SAM 2 mask and the features VINS tracks on both images"><input type="checkbox" id="pOvl" checked> masks + features</label>
       </div>
     </div>
   </div>
@@ -137,9 +138,9 @@ canvas{width:100%;display:block}
         <button id="bReset" title="reset zoom and pan">Reset view</button>
       </div>
       <div class="ctl" id="tvRow">
-        <label title="overlay: the aligned estimate on top of the ground truth. offset: after the alignment the estimate is shifted along an axis, so the loop links on the estimate and on the ground truth can be seen separately">trajectory view <select id="tvMode"><option value="overlay">overlay</option><option value="offset">offset (loops on both)</option></select></label>
+        <label title="overlay: the aligned estimate on top of the ground truth. offset: the estimate shifted along an axis. space-time: both lifted along an axis in proportion to time, so a revisit sits above the first pass and every loop becomes a long link; the estimate is drawn beside the ground truth">trajectory view <select id="tvMode"><option value="overlay">overlay</option><option value="offset">offset (loops on both)</option><option value="time">space-time (lifted by time: loops become long links)</option></select></label>
         <span id="tvOpts" style="display:none">shift along <select id="tvAxis"><option value="auto">view's vertical axis</option><option value="x">x</option><option value="y">y</option><option value="z">z</option></select>
-          by <input id="tvAmt" type="number" step="1" placeholder="auto" style="width:64px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:2px 6px"> m
+          by <input id="tvAmt" type="number" step="1" placeholder="auto" style="width:64px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:2px 6px"> <span id="tvUnit">m</span>
           <label title="all true loops of the ground truth (for every keyframe the best earlier keyframe passing the GT loop label), drawn on the ground truth"><input type="checkbox" id="lGt" checked> true loops (GT)</label>
           <label title="the detected / applied pairs drawn between the ground-truth poses of the two keyframes"><input type="checkbox" id="lGtDet" checked> detections on GT</label></span>
         <span class="k">pairs:</span>
@@ -190,11 +191,11 @@ canvas{width:100%;display:block}
   <div class="card" style="margin-top:10px" id="cardMatrix"><h2>ATE change per sequence &times; configuration (click a cell to open it)</h2><div style="overflow:auto"><table class="matrix" id="matrix"></table></div></div>
   <div class="card" style="margin-top:10px" id="cardOverlay"><h2 id="overlayTitle">Running ATE of the selected configurations</h2><div style="height:320px;position:relative"><canvas id="cvOverlay" style="position:absolute;inset:0;height:100%"></canvas></div><div class="leg" id="overlayLeg"></div></div>
 </div>
-<script src="data/index.js?v=202612051842"></script>
-<script src="pgm.js?v=202612051842"></script>
-<script src="pgmkl.js?v=202612051842"></script>
-<script src="pgmf.js?v=202612051842"></script>
-<script src="explorer/summary.js?v=202612051842"></script>
-<script src="ex.js?v=202612051842"></script>
+<script src="data/index.js?v=202612052014"></script>
+<script src="pgm.js?v=202612052014"></script>
+<script src="pgmkl.js?v=202612052014"></script>
+<script src="pgmf.js?v=202612052014"></script>
+<script src="explorer/summary.js?v=202612052014"></script>
+<script src="ex.js?v=202612052014"></script>
 </body>
 </html>

@@ -3,6 +3,11 @@
    TP / FP = reference V_min (simulator pose + LiDAR depth) >= 0.3; the "pgls" of the M3ED page is this V_min. */
 (function(){
 "use strict";
+const LTH={P:0.5,F:0.3,V:0.3}, LNM={P:"P",F:"F",V:"V<sub>min</sub>"}, LTX={P:"P",F:"F",V:"Vmin"};
+let GTC=(window.SUMMARY&&window.SUMMARY.label_default)||"P";
+const GTN=()=>LNM[GTC];
+function relabel(c){ if(!c||!c.pairs) return; c.pairs.forEach(p=>{ const v=p[GTC]; p.pg=(v===undefined?null:v); p.tp=(v===null||v===undefined)?null:(v>=LTH[GTC]?1:0); }); c._lab=GTC; }
+function applyLabelSummary(){ const S0=window.SUMMARY||{data:{}}; Object.keys(S0.data||{}).forEach(s=>{ const dd=S0.data[s]; Object.keys(dd).forEach(k=>{ const r=dd[k]; if(r.lab&&r.lab[GTC]){ r.det=r.lab[GTC].det; r.acc=r.lab[GTC].acc; r.rej=r.lab[GTC].rej; } }); }); }
 const EXV=(document.currentScript&&(document.currentScript.src.match(/[?&]v=([^&]+)/)||[])[1])||"0";
 
 const SUM = window.SUMMARY || {seqs:[],meta:{},data:{}};
@@ -18,6 +23,7 @@ let CFGS = []; const CM = {};
   list.forEach(m=>{CM[m.key]=m; CFGS.push(m.key);});
 })();
 const DOFN = {"4":"4-DoF","6":"6-DoF (VINS weights)","6m":"6-DoF (matched weights)"};
+const colOf = k=>{ const m=CM[k]; if(m&&m.group==="sam") return /samA/.test(k)?"#e3b341":"#2dd4bf"; return MCOL[mOf(k)]||"#888"; };
 const cfgLabel = k=>CM[k]?CM[k].label:k;
 const cfgShort = k=>CM[k]?CM[k].short:k;
 const mOf = k=>CM[k]?CM[k].method:k.split("|")[0];
@@ -54,7 +60,7 @@ function loadCfg(seq,key,rp){
   rp=rp||1; const d=window.SEQ[seq], ck=rp>1?key+"|r"+rp:key; if(d.configs[ck]) return Promise.resolve(d.configs[ck]);
   const id=seq+"|"+ck, fn=CM[key].file+(rp>1?".r"+rp:"");
   return new Promise((res,rej)=>{
-    const done=()=>{const c=window.CFGD[id]; d.configs[ck]=c; applyAlignCfg(c,S.align); res(c);};
+    const done=()=>{const c=window.CFGD[id]; d.configs[ck]=c; applyAlignCfg(c,S.align); relabel(c); res(c);};
     if(window.CFGD&&window.CFGD[id]) return done();
     const s=document.createElement("script"); s.src="explorer/"+seq+"/"+fn+".js?v="+EXV; s.onload=done;
     s.onerror=()=>rej(new Error("cannot load explorer/"+seq+"/"+fn+".js")); document.head.appendChild(s);
@@ -124,7 +130,7 @@ function fillSeqTable(){
    `<tr><td class="k">Trajectory length (GT)</td><td>${fx(D.gt_len,1)} m</td></tr>
     <tr><td class="k">Sequence duration</td><td>${fx(D.duration,1)} s</td></tr>
     <tr><td class="k">Video frames / VINS keyframes</td><td>${D.n_frames} / ${D.pgls_n||"–"}</td></tr>
-    <tr><td class="k">True loop (TP)</td><td>V<sub>min</sub> (ref.) &ge; ${D.tp_v||0.3}</td></tr>
+    <tr><td class="k">True loop (TP)</td><td>${GTN()} &ge; ${LTH[GTC]} <span class="k">(simulator pose + LiDAR)</span></td></tr>
     <tr><td class="k">Umeyama fit RMSE</td><td>${fx(D.fit_rmse,2)} m <span class="k">(first ${S.align} VIO poses)</span></td></tr>`;
   $("warns").innerHTML = (D.warn||[]).map(w=>`<div class="warn">⚠ ${w}</div>`).join("") +
      (D.note||[]).map(w=>`<div class="warn">${w}</div>`).join("");
@@ -151,6 +157,9 @@ function cfgRows(){
   const ms=(sm.mean_ms!==""&&sm.mean_ms!==undefined)?+sm.mean_ms:x.retr_ms;
   if(ms!==undefined&&ms!==null&&isFinite(ms)) h+=`<tr><td class="k">Retrieval time</td><td>${fx(ms,1)} ms / keyframe</td></tr>`;
   if(x.lg) h+=`<tr><td class="k">LighterGlue funnel</td><td>${x.lg.n} candidates → ${x.lg.passed} pass epipolar <span class="k">(⌀ ${fx(x.lg.matches,0)} matches, ratio ${fx(x.lg.epi_ratio,2)})</span></td></tr>`;
+  if(x.cov) h+=`<tr><td class="k">VIO coverage</td><td>${x.cov.pct<90?'<span class="fp">':''}${fx(x.cov.pct,0)} %${x.cov.pct<90?'</span>':''} of the sequence <span class="k">(last VIO pose at ${fx(x.cov.last_s,1)} s; ${x.cov.restarts} VINS restart${x.cov.restarts===1?"":"s"})</span></td></tr>`;
+  if(x.sem&&x.sem.in_pct!==undefined) h+=`<tr><td class="k">Features in rocks / craters</td><td>${fx(x.sem.in_pct,1)} % <span class="k">(elsewhere ${fx(x.sem.else_pct,1)} %; ${fx(x.sem.n_mean,0)} features per frame; masks cover ${fx(x.sem.mask_in,2)} % of the image; ${x.sem.no_mask} frames without a mask)</span></td></tr>`;
+  else if(x.sem) h+=`<tr><td class="k">Features by region</td><td>rocks ${fx(x.sem.rock_pct,1)} % · craters ${fx(x.sem.crater_pct,1)} % · elsewhere ${fx(x.sem.else_pct,1)} % <span class="k">(${fx(x.sem.n_mean,0)} features per frame; masks cover rocks ${fx(x.sem.mask_rock,2)} %, craters ${fx(x.sem.mask_crater,2)} % of the image; ${x.sem.no_mask} frames without a mask)</span></td></tr>`;
   if(x.outcomes) h+=`<tr><td class="k">Candidate outcomes</td><td style="white-space:normal"><span class="k">${Object.keys(x.outcomes).sort((a,b)=>x.outcomes[b]-x.outcomes[a]).map(o=>o.replace(/_/g," ")+" "+x.outcomes[o]).join(" · ")}</span></td></tr>`;
   if(x.files&&x.files.length) h+=`<tr><td class="k">Saved diagnostics</td><td style="white-space:normal"><span class="k">${x.files.join(", ")}</span></td></tr>`;
   return h;
@@ -169,8 +178,8 @@ function fillResTable(){
     <tr><td class="k">Applied loops (passed geometry)</td><td>${acc.n} <span class="k">(<span class="tp">TP ${acc.tp}</span> / <span class="fp">FP ${acc.fp}</span>)</span></td></tr>
     <tr><td class="k">Pose-graph optimisations</td><td>${nclos} <span class="k">(${C.opts.filter(o=>o.t<=t&&o.ate_after<o.ate_before).length} lowered, ${C.opts.filter(o=>o.t<=t&&o.ate_after>=o.ate_before).length} raised ATE)</span></td></tr>
     <tr><td class="k">Rejected by geometry</td><td>${det.n-acc.n} <span class="k">(<span class="tp">TP missed ${det.tp-acc.tp}</span> / <span class="fp">FP avoided ${det.fp-acc.fp}</span>)</span></td></tr>
-    <tr><td class="k">V<sub>min</sub> (ref.), detected (mean ± std)</td><td>${pm(det)}</td></tr>
-    <tr><td class="k">V<sub>min</sub> (ref.), applied (mean ± std)</td><td>${pm(acc)}</td></tr>`+cfgRows();
+    <tr><td class="k">${GTN()} (GT), detected (mean ± std)</td><td>${pm(det)}</td></tr>
+    <tr><td class="k">${GTN()} (GT), applied (mean ± std)</td><td>${pm(acc)}</td></tr>`+cfgRows();
 }
 
 /* ------------------------------------------------------------------ explorer: pair viewer */
@@ -186,14 +195,14 @@ let lastPairKey = "";
 function showPair(p){
   const A=$("imgA"), B=$("imgB");
   if(!p){ $("pairhead").innerHTML=`<span class="k">no pair yet</span>`; A.innerHTML=B.innerHTML=""; A.className=B.className="imgbox"; lastPairKey=""; return; }
-  const key=p.t+"|"+p.kf+"|"+p.ko+"|"+S.cfg+"|"+S.seq; if(key===lastPairKey) return; lastPairKey=key;
+  const key=p.t+"|"+p.kf+"|"+p.ko+"|"+S.cfg+"|"+S.seq+"|"+GTC; if(key===lastPairKey) return; lastPairKey=key;
   const cls = p.tp===1?"tp":(p.tp===0?"fp":"");
   A.className=B.className="imgbox "+cls;
   A.innerHTML=thumbHTML(p.fo,`old · frame ${p.fo} · t=${fx(p.to,1)} s`);
   B.innerHTML=thumbHTML(p.fn,`new · frame ${p.fn} · t=${fx(p.t,1)} s`);
   const lab = p.tp===1?`<span class="badge b-tp">TP</span>`:p.tp===0?`<span class="badge b-fp">FP</span>`:`<span class="badge b-na">no label</span>`;
   const st = p.ok?`<span class="badge b-acc">accepted</span>`:`<span class="badge b-na">rejected: ${String(p.why).replace(/_/g," ")}</span>`;
-  $("pairhead").innerHTML = `${lab} ${st} <b>V<sub>min</sub> ${fx(p.pg,3)}</b> <span class="k">P ${fx(p.P,2)} · F ${fx(p.F,2)} · GT distance ${p.g===null||p.g===undefined?"–":fx(p.g,2)+" m"} · matches ${p.m} · KF ${p.ko} → ${p.kf}</span>`;
+  $("pairhead").innerHTML = `${lab} ${st} <b>${GTN()} ${fx(p.pg,3)}</b> <span class="k">GT: P ${fx(p.P,2)} · F ${fx(p.F,2)} · V<sub>min</sub> ${fx(p.V,2)} · distance ${p.g===null||p.g===undefined?"–":fx(p.g,2)+" m"} · matches ${p.m} · KF ${p.ko} → ${p.kf}</span>`;
 }
 function updatePairViewer(){
   const L=filteredPairs(); if(!L.length){showPair(null);return;}
@@ -324,7 +333,7 @@ function drawAte(){
     c.strokeStyle=col; c.lineWidth=2; c.setLineDash([2,3]); c.beginPath(); c.moveTo(x,T); c.lineTo(x,H-B); c.stroke(); c.setLineDash([]);
     const cur=(()=>{const jj=activeOpt(C,selp.t); const cu=jj<0?C.c_open:C.opts[jj].cur; if(!cu.t.length) return 0; const ii=bsearch(cu.t,selp.t); return cu.a[Math.max(0,ii)];})();
     const yy=Y(cur); c.beginPath(); c.arc(x,yy,7,0,7); selp.ok?(c.fillStyle=col,c.fill()):(c.lineWidth=2.5,c.strokeStyle=col,c.stroke());
-    const txt=`${selp.tp===1?"TP":selp.tp===0?"FP":"?"} · Vmin ${selp.pg===null?"–":selp.pg.toFixed(3)} · ${selp.ok?"accepted":"rejected"} · t=${selp.t.toFixed(1)} s`;
+    const txt=`${selp.tp===1?"TP":selp.tp===0?"FP":"?"} · ${LTX[GTC]} ${selp.pg===null?"–":selp.pg.toFixed(3)} · ${selp.ok?"accepted":"rejected"} · t=${selp.t.toFixed(1)} s`;
     c.font="12px system-ui"; const w=c.measureText(txt).width+10, bx=Math.min(Math.max(x-w/2,L),W-R-w), by=T+22;
     c.fillStyle="rgba(15,19,24,.92)"; c.fillRect(bx,by,w,18); c.strokeStyle=col; c.lineWidth=1; c.strokeRect(bx,by,w,18); c.fillStyle=col; c.fillText(txt,bx+5,by+13);
   }
@@ -355,7 +364,8 @@ async function selectSeq(seq){
   $("status").textContent="";
   const keys=CFGS.filter(k=>D.cfgkeys?D.cfgkeys.indexOf(k)>=0:!!D.configs[k]);
   const opt=k=>`<option value="${k}">${cfgLabel(k)}</option>`;
-  $("selCfg").innerHTML=`<optgroup label="VINS-Fusion runs">${keys.map(opt).join("")}</optgroup>`;
+  const kb=keys.filter(k=>!CM[k]||CM[k].group!=="sam"), ks=keys.filter(k=>CM[k]&&CM[k].group==="sam");
+  $("selCfg").innerHTML=`<optgroup label="VINS-Fusion (baseline)">${kb.map(opt).join("")}</optgroup>`+(ks.length?`<optgroup label="VINS + SAM 2 rock/crater features">${ks.map(opt).join("")}</optgroup>`:"");
   if(keys.indexOf(S.cfg)<0) S.cfg=keys[0]; $("selCfg").value=S.cfg;
   fillSeqTable(); alignButtons(); await selectCfg(S.cfg);
 }
@@ -408,6 +418,7 @@ function cfgAgg(scope,k){
     ateStd: mean(vrows.map(x=>x.r.ate_std).filter(v=>v!==null&&v!==undefined)),
     ateBest: mean(vrows.map(x=>(x.r.ate_best!==undefined&&x.r.ate_best!==null)?x.r.ate_best:x.r.ate)),
     nrep: Math.max(...rows.map(x=>x.r.n_rep||1)),
+    cov: mean(rows.map(x=>x.r.cov).filter(v=>v!==null&&v!==undefined)), restarts: sum(r=>r.restarts||0),
     pgDet:wm(r=>r.det), pgAcc:wm(r=>r.acc),
     impr:sum(r=>r.n_impr), worse:sum(r=>r.n_worse),
     retr:mean(rows.map(x=>x.r.retr_ms).filter(v=>v!==null&&v!==undefined)),
@@ -439,16 +450,16 @@ function buildCmp(){
   const A={}; CFGS.forEach(k=>A[k]=cfgAgg(cmpScope,k));
   vis=vis.filter(k=>A[k]);
   const cols=[
-    ["ATE change [m]","dATE",3,true],["Final ATE, mean [m]","ate",3,true],["ATE std (repeats)","ateStd",3,true],["ATE best [m]","ateBest",3,true],["Repeats","nrep",0,null],["Detected","det",0,null],["Applied","acc",0,null],
+    ["VIO coverage %","cov",0,false],["VINS restarts","restarts",0,true],["ATE change [m]","dATE",3,true],["Final ATE, mean [m]","ate",3,true],["ATE std (repeats)","ateStd",3,true],["ATE best [m]","ateBest",3,true],["Repeats","nrep",0,null],["Detected","det",0,null],["Applied","acc",0,null],
     ["Applied TP","accTP",0,false],["Applied FP","accFP",0,true],["Missed TP (rejected)","rejTP",0,true],["Precision (applied)","prec",2,false],["Recall (TP applied / all TP)","recall",2,false],
-    ["Vmin (ref.) detected","pgDet",3,false],["Vmin (ref.) applied","pgAcc",3,false],["Closures ↓ATE","impr",0,false],["Closures ↑ATE","worse",0,true],
+    [LTX[GTC]+" (GT) detected","pgDet",3,false],[LTX[GTC]+" (GT) applied","pgAcc",3,false],["Closures ↓ATE","impr",0,false],["Closures ↑ATE","worse",0,true],
     ["Retrieval ms/kf","retr",1,true],["Geometry ms/pair","geom",1,true]];
   const rng={}; cols.forEach(([n,k])=>{const v=vis.map(c=>A[c]&&A[c][k]).filter(x=>x!==null&&x!==undefined&&isFinite(x)); rng[k]=v.length?[Math.min(...v),Math.max(...v)]:[0,0];});
   const val=(k,f)=>f==="cfg"?cfgLabel(k):(A[k][f]===null||A[k][f]===undefined||!isFinite(A[k][f])?Infinity:A[k][f]);
   if(SORT.k!=="cfg"||SORT.dir<0) vis=vis.slice().sort((x,y)=>{const a=val(x,SORT.k),b=val(y,SORT.k); return (a<b?-1:a>b?1:0)*SORT.dir;});
   let h="<tr><th data-s=\"cfg\" style=\"cursor:pointer\">Configuration"+(SORT.k==="cfg"?(SORT.dir>0?" ▲":" ▼"):"")+"</th><th>DoF</th>"+cols.map(c=>`<th data-s="${c[1]}" style="cursor:pointer" title="click to sort">${c[0]}${SORT.k===c[1]?(SORT.dir>0?" ▲":" ▼"):""}</th>`).join("")+"</tr>";
   vis.forEach(k=>{ const a=A[k], m=CM[k];
-    h+=`<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${MCOL[mOf(k)]||"#888"};margin-right:6px;${isLight(k)?"opacity:.55":""}"></span>${cfgLabel(k)}</td><td>${m.dofv||m.dof}</td>`+
+    h+=`<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colOf(k)};margin-right:6px;${isLight(k)?"opacity:.55":""}"></span>${cfgLabel(k)}</td><td>${m.dofv||m.dof}</td>`+
        cols.map(([n,f,d,low])=>`<td style="background:${low===null?"transparent":heat(a[f],rng[f][0],rng[f][1],low)}">${fx(a[f],d)}</td>`).join("")+"</tr>"; });
   if(!vis.length) h+=`<tr><td colspan="${cols.length+2}" class="k">no configuration matches the filters (or no data for this scope)</td></tr>`;
   $("cmpTable").innerHTML=h;
@@ -470,7 +481,7 @@ function drawBars(A,order){
   for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4; c.beginPath();c.moveTo(X(v),T);c.lineTo(X(v),H-B);c.stroke();c.fillText(v.toFixed(2),X(v)-10,10);}
   c.strokeStyle="#8c97a6"; c.beginPath(); c.moveTo(X(0),T); c.lineTo(X(0),H-B); c.stroke();
   order.forEach((k,i)=>{ const a=A[k]; if(a.dATE===null) return; const y=T+i*rh, x0=X(0), x1=X(a.dATE);
-    c.fillStyle=MCOL[mOf(k)]||"#888"; c.globalAlpha=isLight(k)?0.5:1; c.fillRect(Math.min(x0,x1),y+rh*0.15,Math.abs(x1-x0),rh*0.7); c.globalAlpha=1;
+    c.fillStyle=colOf(k); c.globalAlpha=isLight(k)?0.5:1; c.fillRect(Math.min(x0,x1),y+rh*0.15,Math.abs(x1-x0),rh*0.7); c.globalAlpha=1;
     c.fillStyle="#e6e9ee"; c.textAlign=a.dATE<0?"right":"left"; c.fillText(a.dATE.toFixed(3),a.dATE<0?x1-3:x1+3,y+rh*0.75);
     c.fillStyle="#8c97a6"; c.textAlign="right"; c.fillText(cfgShort(k),L-6,y+rh*0.75); c.textAlign="left"; });
   c.fillStyle="#8c97a6"; c.fillText("light bars: 100%-recall thresholds or 6-DoF · sorted by ATE change (best on top)",L,H-4);
@@ -555,7 +566,14 @@ $("cvAte").addEventListener("click",ev=>{ if(!D) return; const r=ev.target.getBo
   const f=Math.min(1,Math.max(0,(ev.clientX-r.left-L)/(r.width-L-R))); setPlaying(false); S.t=f*D.duration; $("slider").value=Math.round(1000*f); renderAll(); });
 window.addEventListener("resize",()=>{ if($("app").style.display!=="none") renderAll(); else if($("cmp").style.display==="block") buildCmp(); });
 
+function labelSelects(){ ["gtLab","gtLab2"].forEach(id=>{ const el=$(id); if(!el) return; el.value=GTC; el.onchange=e=>setLabel(e.target.value); });
+  document.querySelectorAll(".gtLabTxt").forEach(e=>e.innerHTML=`${GTN()} &ge; ${LTH[GTC]}`); }
+function setLabel(k){ GTC=k; applyLabelSummary();
+  Object.keys(window.SEQ||{}).forEach(s=>{ const d=window.SEQ[s]; Object.keys(d.configs||{}).forEach(c=>relabel(d.configs[c])); });
+  labelSelects(); lastPairKey=""; S.pairIdx=-1;
+  if($("cmp").style.display==="block") buildCmp(); if(D&&C){ fillSeqTable(); renderAll(); } }
 (function init(){
+  applyLabelSummary(); labelSelects();
   if(!SUM.seqs.length){ $("status").textContent="no VINS run for the explorer – run 04_build_web.bat"; return; }
   $("selSeq").innerHTML=SUM.seqs.map(s=>`<option value="${s}">${s}${validSeq(s)?"":" ⚠"}</option>`).join("");
   applyAlignSummary(); alignButtons(); S.seq=SUM.seqs[0]; selectSeq(S.seq); requestAnimationFrame(tick);

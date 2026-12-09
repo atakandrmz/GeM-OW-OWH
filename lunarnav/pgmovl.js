@@ -31,8 +31,14 @@
   function loadJs(src){ if(loading[src]) return loading[src];
     return loading[src]=new Promise(r=>{ const s=document.createElement("script"); s.src=src+"?v="+V; s.onload=()=>r(true); s.onerror=()=>r(false); document.head.appendChild(s); }); }
   const seq = ()=> { const e=$("gSeq"); return (e&&e.value)||""; };
-  const cfgSel = ()=> SEL.startsWith("r:") ? cfgs.find(c=>c.key===SEL.slice(2)) : null;
-  const maskSel = ()=> SEL.startsWith("m:") ? SEL.slice(2) : (cfgSel()?maskOf(cfgSel().key):"");
+  // a sequence "<run>__<tag>" is PGLS-mono on the keyframes of one SAM 2 run: it always shows that run's own masks and features
+  const tagOf = s=>{ const i=s.indexOf("__"); return i<0?"":s.slice(i+2); };
+  const ownCfg = t=> (SUMM.cfgs||[]).find(c=>c.key.includes("+"+t+"|")) || {key:`dbow2+${t}|default`, file:`dbow2_${t}`};
+  const cfgSel = ()=>{ const t=tagOf(seq()); return t ? ownCfg(t) : (SEL.startsWith("r:") ? cfgs.find(c=>c.key===SEL.slice(2)) : null); };
+  const maskSel = ()=>{ const t=tagOf(seq()); if(t) return /^sam/.test(t)?t.split("_")[0]:"";
+    return SEL.startsWith("m:") ? SEL.slice(2) : (cfgSel()?maskOf(cfgSel().key):""); };
+  function syncSel(){ const t=tagOf(seq()), e=$("lnOvlSel"); e.disabled=!!t; e.title=t?"this sequence shows the masks and features of its own run ("+t+")":"";
+    if(t){ const c=ownCfg(t); e.value=cfgs.some(x=>x.key===c.key)?"r:"+c.key:""; } else e.value=SEL; }
 
   // ---- data
   const masks = {}, dec = {};
@@ -50,7 +56,7 @@
   function drawBox(b){
     const im=b.querySelector("img"); let cv=b.querySelector("canvas.lnovl");
     const k = im ? +((im.getAttribute("src")||"").match(/\/(\d+)\.(?:jpg|png)/)||[])[1] : NaN;
-    if(!SEL || !im || !isFinite(k) || im.style.visibility==="hidden" || !im.naturalWidth){ if(cv) cv.style.display="none"; return; }
+    if((!SEL && !tagOf(seq())) || !im || !isFinite(k) || im.style.visibility==="hidden" || !im.naturalWidth){ if(cv) cv.style.display="none"; return; }
     if(!cv){ cv=document.createElement("canvas"); cv.className="lnovl"; }
     if(cv.previousElementSibling!==im) im.after(cv);           // just above the image, below the captions / stars
     const bw=im.clientWidth, bh=im.clientHeight, iw=im.naturalWidth, ih=im.naturalHeight, sc=Math.min(bw/iw,bh/ih);
@@ -79,6 +85,6 @@
   $("lnOvlSel").onchange = e=>{ SEL=e.target.value; try{localStorage.setItem("lnOvl",SEL);}catch(_){}; ensure(); redraw(); };
   $("lnOvlM").onchange = e=>{ SHOW_MASK=e.target.checked; redraw(); };
   $("lnOvlP").onchange = e=>{ SHOW_PTS=e.target.checked; redraw(); };
-  let lastSeq=""; setInterval(()=>{ if(seq()!==lastSeq){ lastSeq=seq(); ensure(); redraw(); } }, 500);
+  let lastSeq=""; setInterval(()=>{ if(seq()!==lastSeq){ lastSeq=seq(); syncSel(); ensure(); redraw(); } }, 500);
   ensure(); redraw();
 })();

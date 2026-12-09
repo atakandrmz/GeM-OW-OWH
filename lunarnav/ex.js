@@ -174,10 +174,10 @@ function fillResTable(){
   const pm=(s)=> s.mean===null?"–":`${fx(s.mean,3)} ± ${fx(Math.sqrt(s.vari),3)} <span class="k">(var ${fx(s.vari,4)})</span>`;
   $("tRes").innerHTML =
    `<tr><td class="k">Overall ATE ${end?"":"(running)"}</td><td><b>${fx(ate,3)} m</b> <span class="k">open-loop ${fx(C.ate_open,3)} m</span></td></tr>
-    <tr><td class="k">Detected loops</td><td>${det.n} <span class="k">(<span class="tp">TP ${det.tp}</span> / <span class="fp">FP ${det.fp}</span>)</span></td></tr>
-    <tr><td class="k">Applied loops (passed geometry)</td><td>${acc.n} <span class="k">(<span class="tp">TP ${acc.tp}</span> / <span class="fp">FP ${acc.fp}</span>)</span></td></tr>
+    <tr><td class="k">Detected loops</td><td>${det.n} <span class="k">(<span class="tp">TP ${det.tp}</span> / <span class="fp">FP ${det.fp}</span>${det.n-det.tp-det.fp?` / no label ${det.n-det.tp-det.fp}`:""})</span></td></tr>
+    <tr><td class="k">Applied loops (passed geometry)</td><td>${acc.n} <span class="k">(<span class="tp">TP ${acc.tp}</span> / <span class="fp">FP ${acc.fp}</span>${acc.n-acc.tp-acc.fp?` / no label ${acc.n-acc.tp-acc.fp}`:""})</span></td></tr>
     <tr><td class="k">Pose-graph optimisations</td><td>${nclos} <span class="k">(${C.opts.filter(o=>o.t<=t&&o.ate_after<o.ate_before).length} lowered, ${C.opts.filter(o=>o.t<=t&&o.ate_after>=o.ate_before).length} raised ATE)</span></td></tr>
-    <tr><td class="k">Rejected by geometry</td><td>${det.n-acc.n} <span class="k">(<span class="tp">TP missed ${det.tp-acc.tp}</span> / <span class="fp">FP avoided ${det.fp-acc.fp}</span>)</span></td></tr>
+    <tr><td class="k">Rejected by geometry</td><td>${det.n-acc.n} <span class="k">(<span class="tp">TP missed ${det.tp-acc.tp}</span> / <span class="fp">FP avoided ${det.fp-acc.fp}</span>${(det.n-acc.n)-(det.tp-acc.tp)-(det.fp-acc.fp)?` / no label ${(det.n-acc.n)-(det.tp-acc.tp)-(det.fp-acc.fp)}`:""})</span></td></tr>
     <tr><td class="k">${GTN()} (GT), detected (mean ± std)</td><td>${pm(det)}</td></tr>
     <tr><td class="k">${GTN()} (GT), applied (mean ± std)</td><td>${pm(acc)}</td></tr>`+cfgRows();
 }
@@ -569,7 +569,7 @@ function buildMatrix(vis){
   SUM.seqs.forEach(s=>{ const ok=validSeq(s); h+=`<tr><td>${s}${ok?"":" ⚠"}</td>`+vis.map(k=>{
       const r=SUM.data[s]&&SUM.data[s][k]; if(!r) return "<td><div class='k'>–</div></td>";
       const d=r.ate-r.ate_open, f=Math.min(1,Math.abs(d)/m), col=d<0?`rgba(63,185,80,${.15+.55*f})`:`rgba(248,81,73,${.15+.55*f})`;
-      return `<td><div data-s="${s}" data-k="${k}" style="background:${ok?col:"#2a323d"};cursor:pointer;${ok?"":"color:#8c97a6"}" title="applied ${r.acc.n} (TP ${r.acc.tp}/FP ${r.acc.fp})">${d>0?"+":""}${d.toFixed(3)}</div></td>`; }).join("")+"</tr>"; });
+      return `<td><div data-s="${s}" data-k="${k}" style="background:${ok?col:"#2a323d"};cursor:pointer;${ok?"":"color:#8c97a6"}" title="applied ${r.acc.n} (TP ${r.acc.tp}/FP ${r.acc.fp}/no label ${r.acc.n-r.acc.tp-r.acc.fp})">${d>0?"+":""}${d.toFixed(3)}</div></td>`; }).join("")+"</tr>"; });
   $("matrix").innerHTML=h;
   $("matrix").querySelectorAll("div[data-s]").forEach(el=>el.onclick=()=>{ S.cfg=el.dataset.k; openExplorer(el.dataset.s); });
 }
